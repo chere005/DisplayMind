@@ -7,8 +7,6 @@ The shared `dtp` and `tdtp` definitions, authorization, and installed result app
 
 # DisplayMind
 
-The baseline for all of Sean's repos lives in ~/GIT/AgentSuite/AGENTS.md and is imported here; this file holds only what is true of THIS repo.
-
 - Native SwiftUI macOS app; keep runtime local and state in `~/Library/Application Support/DisplayMind` (`DataFolder.resolve` moves a 0.4-era `~/DisplayMind` once).
 - Run `tools/preflight.sh` after implementation; it serializes builds with `tools/heavy-lock.sh`.
 - Never change the live display configuration during automated tests; use fixture backends and offscreen rendering.
