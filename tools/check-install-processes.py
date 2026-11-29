@@ -33,7 +33,7 @@ class InstallProcessTests(unittest.TestCase):
                 self.assertFalse(processes.is_installed_gui(command, self.target))
 
     def test_all_headless_modes_are_excluded_at_the_installed_path(self):
-        for mode in ["--render-preview", "--watchdog", "--diagnostics", "--airplay-probe", "--airplay-connect", "--airplay-disconnect", "--airplay-access-status"]:
+        for mode in ["--render-preview", "--watchdog", "--diagnostics", "--install-update", "--airplay-probe", "--airplay-connect", "--airplay-disconnect", "--airplay-access-status"]:
             for arguments in [f" {mode} /tmp/fixture", f" -psn_0_123 {mode} /tmp/fixture", f" {mode}=/tmp/fixture"]:
                 with self.subTest(arguments=arguments):
                     self.assertFalse(processes.is_installed_gui(self.command(arguments=arguments), self.target))

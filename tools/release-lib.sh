@@ -152,15 +152,18 @@ $OTHER"
     esac
   fi
 
-  # --- distributable: a notarized disk image for other Macs, when this Mac can notarize (before anything is pushed)
+  # --- distributable: the notarized disk image the in-app updater installs (before anything is pushed).
+  # Without a notarytool keychain profile there is no image, and a release without one strands every
+  # installed copy, so the lane stops here (before the commit, tag and push).
   DMG_READY=0
   if [ "$DRY" = 1 ]; then
-    printf '+ sh tools/dmg.sh   (when a notarytool keychain profile exists)\n'
+    printf '+ sh tools/dmg.sh --ready   (fails the lane without a notarytool keychain profile)\n'
+    printf '+ sh tools/dmg.sh\n'
   elif sh tools/dmg.sh --ready; then
     sh tools/dmg.sh
     DMG_READY=1
   else
-    say 'no notarytool keychain profile: this release is a tag without a disk image (see tools/dmg.sh)' >&2
+    fail 'no notarytool keychain profile: a release needs its notarized disk image (see tools/dmg.sh); nothing was tagged or pushed'
   fi
 
   # --- commit, tag, push
@@ -179,7 +182,7 @@ $OTHER"
   # --- publish the disk image with the GitHub release
   PUBLISH_FAILED=0
   if [ "$DRY" = 1 ]; then
-    printf '+ sh tools/dmg.sh --publish-only   (when the image was built)\n'
+    printf '+ sh tools/dmg.sh --publish-only\n'
   elif [ "$DMG_READY" = 1 ]; then
     sh tools/dmg.sh --publish-only || PUBLISH_FAILED=1
   fi

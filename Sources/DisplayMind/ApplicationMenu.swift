@@ -73,10 +73,10 @@ struct UpdateMenuItems: View {
 
 	var body: some View {
 		if let update = updates.available {
-			Button("Download DisplayMind \(update.version)") { NSWorkspace.shared.open(update.downloadURL) }
+			Button("Install DisplayMind \(update.version)…") { updates.showAvailable() }
+				.disabled(updates.busy)
 		}
-		Button(updates.checking ? "Checking for Updates…" : "Check for Updates…") {
-			Task { await updates.check(manual: true) }
-		}.disabled(updates.checking)
+		Button(updates.checking ? "Checking for Updates…" : "Check for Updates…") { updates.checkFromMenu() }
+			.disabled(updates.busy)
 	}
 }

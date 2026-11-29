@@ -11,6 +11,7 @@ import DisplayMindCore
 ///         [--paused] [--long] [--many] [--no-sound] [--no-rules] [--invalid] [--renaming]
 ///         [--folders] [--collapsed] [--filter-display N | --filter-empty] [--folder-editor [--new-folder]]
 ///         [--filter-displays 0,1] [--match-any] [--filter-panel]
+///         [--update available|checking|current|installing|relaunching|failed|unreachable|limited]
 @MainActor enum Preview {
     static func run(_ args: [String], output: String) -> Never {
         func has(_ flag: String) -> Bool { args.contains(flag) }
@@ -109,7 +110,22 @@ import DisplayMindCore
         var size = NSSize(width: 1080, height: 760)
         if let text = value("--size")?.split(separator: "x").compactMap({ Double($0) }), text.count == 2 { size = NSSize(width: text[0], height: text[1]) }
         let content: AnyView
-        if has("--filter-panel") {
+        if let name = value("--update") {
+            let feed = UpdateFeed.github
+            let update = ReleaseUpdate(version: "1.1.0", tag: "v1.1.0", downloadURL: feed.asset(tag: "v1.1.0", name: "DisplayMind-1.1.0.dmg"),
+                                       checksumURL: feed.asset(tag: "v1.1.0", name: "DisplayMind-1.1.0.dmg.sha256"))
+            let reason = has("--long")
+                ? "The update is not signed by DisplayMind’s developer (team 2LGYTL3FSJ): code failed to satisfy specified code requirement(s) for /Applications/.DisplayMind.app.new.12345 with a deliberately long explanation from Gatekeeper"
+                : "The downloaded DisplayMind-1.1.0.dmg does not match its published SHA-256 checksum, so it was discarded."
+            let phases: [String: UpdateChecker.Phase] = [
+                "available": .available(update), "checking": .checking, "current": .current,
+                "installing": .installing(update, .verifying), "relaunching": .relaunching(update),
+                "failed": .failed(reason, update), "unreachable": .unreachable,
+                "limited": .limited(until: Calendar.current.date(bySettingHour: 15, minute: 40, second: 0, of: Date()) ?? Date())]
+            guard let phase = phases[name] else { fputs("Unknown --update state \(name)\n", stderr); exit(2) }
+            content = AnyView(UpdatePanel(checker: UpdateChecker(previewPhase: phase, installedVersion: "1.0.0"))
+                .background(Color(nsColor: .windowBackgroundColor)))
+        } else if has("--filter-panel") {
             content = AnyView(PresetMonitorFilterPanel(monitors: PresetOrganization.monitors(presets: store.settings.presets, connected: store.displays),
                                                       selected: .constant(monitorFilter), matching: .constant(matchMode),
                                                       matchCount: PresetOrganization.filtered(store.settings.presets, monitorIDs: monitorFilter, matching: matchMode).count, done: {}))
@@ -146,7 +162,7 @@ import DisplayMindCore
         }
         app.finishLaunching()
         let view = NSHostingView(rootView: content)
-        if has("--editor") || has("--rule-editor") || has("--folder-editor") || has("--filter-panel") { size = view.fittingSize }
+        if has("--editor") || has("--rule-editor") || has("--folder-editor") || has("--filter-panel") || has("--update") { size = view.fittingSize }
         let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = view

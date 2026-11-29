@@ -25,6 +25,10 @@ enum Entry {
                 exit(0)
             } catch { fputs("\(error.localizedDescription)\n", stderr); exit(1) }
         }
+        if CommandLine.arguments.contains("--install-update") {
+            // Headless self-update of this bundle from the feed (DISPLAYMIND_UPDATE_FEED for a local copy); never relaunches.
+            exit(UpdateCommand.run())
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--airplay-probe"), CommandLine.arguments.count > index + 1 {
             // Launch through LaunchServices (`open -n -g DisplayMind.app --args --airplay-probe file [--open]`) so macOS applies the app's own Accessibility grant.
             let report = AirPlayController().probe(open: CommandLine.arguments.contains("--open"))

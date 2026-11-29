@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-HEADLESS_MODES = {"--render-preview", "--watchdog", "--diagnostics"}
+HEADLESS_MODES = {"--render-preview", "--watchdog", "--diagnostics", "--install-update"}
 
 
 def is_installed_gui(command, target):
