@@ -190,6 +190,13 @@ struct UpdateInstaller {
 	static func verify(app: URL, bundleID: String, teamID: String, installedVersion: String, expectedVersion: String,
 	                   assessNotarization: Bool = true) throws {
 		try checkSignature(of: app, bundleID: bundleID, teamID: teamID)
+		try checkBundle(of: app, bundleID: bundleID, installedVersion: installedVersion, expectedVersion: expectedVersion)
+		try checkArchitectures(of: app)
+		if assessNotarization { try checkNotarization(of: app) }
+	}
+
+	/// The staged app is this app (`bundleID`), at the advertised version, and newer than the installed copy.
+	static func checkBundle(of app: URL, bundleID: String, installedVersion: String, expectedVersion: String) throws {
 		guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) else {
 			throw UpdateError("The update has no readable Info.plist.")
 		}
@@ -200,8 +207,6 @@ struct UpdateInstaller {
 		guard ReleaseUpdate.isNewer(version, than: installedVersion) else {
 			throw UpdateError("DisplayMind \(version) is not newer than the installed \(installedVersion).")
 		}
-		try checkArchitectures(of: app)
-		if assessNotarization { try checkNotarization(of: app) }
 	}
 
 	/// A valid, strict, all-architecture, nested-code signature from a Developer ID Application certificate of `teamID`.

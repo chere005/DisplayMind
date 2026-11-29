@@ -33,7 +33,8 @@ struct UpdatePanel: View {
 
 	private var title: String {
 		switch checker.phase {
-		case .idle, .checking: return "Checking for Updates…"
+		case .idle: return "DisplayMind \(checker.installedVersion)"
+		case .checking: return "Checking for Updates…"
 		case .current: return "DisplayMind is up to date"
 		case .available(let update): return "DisplayMind \(update.version) is available"
 		case .installing(let update, _): return "Installing DisplayMind \(update.version)"
@@ -47,7 +48,8 @@ struct UpdatePanel: View {
 	private var message: String {
 		let installed = checker.installedVersion
 		switch checker.phase {
-		case .idle, .checking: return "Looking for a newer release of DisplayMind on GitHub."
+		case .idle: return "Choose Check for Updates… in the DisplayMind menu to look for a newer release."
+		case .checking: return "Looking for a newer release of DisplayMind on GitHub."
 		case .current: return "You’re running DisplayMind \(installed), the newest release."
 		case .available: return "You have \(installed). DisplayMind downloads the update, checks that it is signed by its developer and notarized by Apple, then replaces this copy and reopens. Your presets and rules stay as they are."
 		case .installing(_, let step): return step.text
@@ -88,6 +90,8 @@ struct UpdatePanel: View {
 		window.makeKeyAndOrderFront(nil)
 		NSApplication.shared.activate(ignoringOtherApps: true)
 	}
+
+	var isVisible: Bool { window.isVisible }
 
 	func close() { window.close() }
 }

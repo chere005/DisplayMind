@@ -11,7 +11,7 @@ import DisplayMindCore
 ///         [--paused] [--long] [--many] [--no-sound] [--no-rules] [--invalid] [--renaming]
 ///         [--folders] [--collapsed] [--filter-display N | --filter-empty] [--folder-editor [--new-folder]]
 ///         [--filter-displays 0,1] [--match-any] [--filter-panel]
-///         [--update available|checking|current|installing|relaunching|failed|unreachable|limited]
+///         [--update idle|available|checking|current|installing|relaunching|failed|unreachable|limited]
 @MainActor enum Preview {
     static func run(_ args: [String], output: String) -> Never {
         func has(_ flag: String) -> Bool { args.contains(flag) }
@@ -118,7 +118,7 @@ import DisplayMindCore
                 ? "The update is not signed by DisplayMind’s developer (team 2LGYTL3FSJ): code failed to satisfy specified code requirement(s) for /Applications/.DisplayMind.app.new.12345 with a deliberately long explanation from Gatekeeper"
                 : "The downloaded DisplayMind-1.1.0.dmg does not match its published SHA-256 checksum, so it was discarded."
             let phases: [String: UpdateChecker.Phase] = [
-                "available": .available(update), "checking": .checking, "current": .current,
+                "idle": .idle, "available": .available(update), "checking": .checking, "current": .current,
                 "installing": .installing(update, .verifying), "relaunching": .relaunching(update),
                 "failed": .failed(reason, update), "unreachable": .unreachable,
                 "limited": .limited(until: Calendar.current.date(bySettingHour: 15, minute: 40, second: 0, of: Date()) ?? Date())]

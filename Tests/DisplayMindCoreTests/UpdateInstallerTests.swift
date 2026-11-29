@@ -188,21 +188,35 @@ final class UpdateInstallerTests: XCTestCase {
 		XCTAssertThrowsError(try UpdateInstaller.checkArchitectures(of: app)) { XCTAssertTrue("\($0)".contains("not a Mac executable")) }
 	}
 
-	/// The checks a real release must pass, run against the notarized copy on this Mac when there is one (read-only).
-	func testTheInstalledNotarizedReleasePassesEveryCheck() throws {
-		let installed = URL(fileURLWithPath: "/Applications/DisplayMind.app")
-		guard let version = NSDictionary(contentsOf: installed.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String else {
-			throw XCTSkip("no installed DisplayMind to check")
-		}
+	func testTheBundleMustBeThisAppAtTheAdvertisedNewerVersion() throws {
+		let app = try makeApp(at: root.appendingPathComponent("Staged.app"), version: "1.1.0")
 		let id = "com.seancheren.DisplayMind"
-		XCTAssertNoThrow(try UpdateInstaller.verify(app: installed, bundleID: id, teamID: UpdateInstaller.teamID, installedVersion: "0.9.0", expectedVersion: version))
-		XCTAssertThrowsError(try UpdateInstaller.verify(app: installed, bundleID: id, teamID: "ABCDE12345", installedVersion: "0.9.0", expectedVersion: version))
-		XCTAssertThrowsError(try UpdateInstaller.verify(app: installed, bundleID: "com.example.Other", teamID: UpdateInstaller.teamID, installedVersion: "0.9.0", expectedVersion: version))
-		XCTAssertThrowsError(try UpdateInstaller.verify(app: installed, bundleID: id, teamID: UpdateInstaller.teamID, installedVersion: version, expectedVersion: version)) {
+		XCTAssertNoThrow(try UpdateInstaller.checkBundle(of: app, bundleID: id, installedVersion: "1.0.0", expectedVersion: "1.1.0"))
+		XCTAssertThrowsError(try UpdateInstaller.checkBundle(of: app, bundleID: "com.example.Other", installedVersion: "1.0.0", expectedVersion: "1.1.0")) {
+			XCTAssertTrue("\($0)".contains("a different app"))
+		}
+		XCTAssertThrowsError(try UpdateInstaller.checkBundle(of: app, bundleID: id, installedVersion: "1.1.0", expectedVersion: "1.1.0")) {
 			XCTAssertTrue("\($0)".contains("not newer"))
 		}
-		XCTAssertThrowsError(try UpdateInstaller.verify(app: installed, bundleID: id, teamID: UpdateInstaller.teamID, installedVersion: "0.9.0", expectedVersion: "99.0.0")) {
+		XCTAssertThrowsError(try UpdateInstaller.checkBundle(of: app, bundleID: id, installedVersion: "1.0.0", expectedVersion: "99.0.0")) {
 			XCTAssertTrue("\($0)".contains("not the advertised 99.0.0"))
 		}
+		// An ad hoc signature is neither Developer ID nor notarized, whatever its Info.plist says.
+		XCTAssertThrowsError(try UpdateInstaller.checkSignature(of: app, bundleID: id, teamID: UpdateInstaller.teamID))
+		XCTAssertThrowsError(try UpdateInstaller.checkNotarization(of: app)) { XCTAssertTrue("\($0)".contains("not accept the update as notarized")) }
+	}
+
+	/// Opt-in: `DISPLAYMIND_NOTARIZED_APP=<path to a notarized release> swift test` runs every check against that copy, read-only.
+	/// Never the installed app by default: a dev build from tools/install.sh is not notarized, and tests use disposable fixtures.
+	func testANamedNotarizedReleasePassesEveryCheck() throws {
+		guard let path = ProcessInfo.processInfo.environment["DISPLAYMIND_NOTARIZED_APP"], !path.isEmpty else {
+			throw XCTSkip("set DISPLAYMIND_NOTARIZED_APP to a notarized DisplayMind.app to run this check")
+		}
+		let release = URL(fileURLWithPath: path)
+		let version = try XCTUnwrap(NSDictionary(contentsOf: release.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String)
+		let id = "com.seancheren.DisplayMind"
+		XCTAssertNoThrow(try UpdateInstaller.verify(app: release, bundleID: id, teamID: UpdateInstaller.teamID, installedVersion: "0.9.0", expectedVersion: version))
+		XCTAssertThrowsError(try UpdateInstaller.verify(app: release, bundleID: id, teamID: "ABCDE12345", installedVersion: "0.9.0", expectedVersion: version))
+		XCTAssertThrowsError(try UpdateInstaller.verify(app: release, bundleID: "com.example.Other", teamID: UpdateInstaller.teamID, installedVersion: "0.9.0", expectedVersion: version))
 	}
 }

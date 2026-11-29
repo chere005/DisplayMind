@@ -76,7 +76,8 @@ struct UpdateMenuItems: View {
 			Button("Install DisplayMind \(update.version)…") { updates.showAvailable() }
 				.disabled(updates.busy)
 		}
-		Button(updates.checking ? "Checking for Updates…" : "Check for Updates…") { updates.checkFromMenu() }
-			.disabled(updates.busy)
+		// Enabled while a quiet check runs: choosing it opens the window on that check's result.
+		Button("Check for Updates…") { updates.checkFromMenu() }
+			.disabled(updates.installing)
 	}
 }

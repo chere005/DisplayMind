@@ -152,9 +152,11 @@ enum ReleaseFeed {
 	@Published private(set) var available: ReleaseUpdate?
 	@Published private(set) var phase: Phase = .idle
 	var checking: Bool { phase == .checking }
-	var busy: Bool {
+	var busy: Bool { checking || installing }
+	/// Installing or relaunching: nothing else may start, not even a check.
+	var installing: Bool {
 		switch phase {
-		case .checking, .installing, .relaunching: return true
+		case .installing, .relaunching: return true
 		default: return false
 		}
 	}
@@ -165,6 +167,13 @@ enum ReleaseFeed {
 	private let feed: UpdateFeed
 	private let defaults: UserDefaults
 	private var window: UpdateWindow?
+	/// A manual request arrived while a quiet check was running: that check shows its result in the window.
+	private var manualWaiting = false
+	/// Reads the release list; tests substitute a fixture.
+	var fetch: (UpdateFeed) async throws -> Data = { try await ReleaseFeed.fetch($0) }
+	/// Whether the update window is on screen; tests substitute their own answer.
+	var isPresenting: (() -> Bool)?
+	private var presenting: Bool { isPresenting?() ?? window?.isVisible ?? false }
 
 	init(installedVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0",
 	     feed: UpdateFeed = .current(), defaults: UserDefaults = .standard) {
@@ -195,40 +204,66 @@ enum ReleaseFeed {
 
 	/// "Check for Updates…": shows the update window with the result.
 	func checkFromMenu() {
+		// The phase is set before the window appears, so it never opens on a stale or idle state.
+		let fetching = begin(manual: true)
 		showWindow()
-		Task { await check(manual: true) }
+		if fetching { Task { await finish() } }
 	}
 
 	/// The menu's "Install DisplayMind x.y.z…": shows the offer, which installs only when confirmed.
 	func showAvailable() {
-		if let available, !busy { phase = .available(available) }
+		guard let available else { return checkFromMenu() }
+		if !busy { phase = .available(available) }
+		else if checking { manualWaiting = true }
 		showWindow()
 	}
 
+	/// A manual check reports every outcome in the update window. A quiet one (launch, daily) changes nothing on screen
+	/// unless it finds an update, and is skipped while the window shows a result. A manual request made while a check
+	/// is already running takes over that check's result instead of being dropped.
 	func check(manual: Bool = false) async {
-		guard !busy else { return }
+		if begin(manual: manual) { await finish() }
+	}
+
+	/// Starts a check; false when there is nothing to fetch (one is running, an install is under way, or GitHub asked us to wait).
+	private func begin(manual: Bool) -> Bool {
+		if checking { manualWaiting = manualWaiting || manual; return false }
+		guard !installing, manual || !presenting else { return false }
 		if let notBefore = defaults.object(forKey: notBeforeKey) as? Date, notBefore > Date() {
 			if manual { phase = .limited(until: notBefore) }
-			return
+			return false
 		}
+		manualWaiting = manual
 		phase = .checking
+		return true
+	}
+
+	private func finish() async {
+		let outcome: Result<ReleaseUpdate?, Error>
 		do {
-			let data = try await ReleaseFeed.fetch(feed)
-			available = try ReleaseUpdate.available(in: data, installedVersion: installedVersion, feed: feed)
-			if let update = available {
-				phase = .available(update)
-				if !manual && defaults.string(forKey: notifiedVersionKey) != update.version {
-					Notifier.live.post("DisplayMind \(update.version) is available", "Choose Install DisplayMind \(update.version) in the DisplayMind menu.")
-				}
-				defaults.set(update.version, forKey: notifiedVersionKey)
-			} else {
-				phase = manual ? .current : .idle
-			}
-		} catch FeedError.rateLimited(let until) {
-			defaults.set(until, forKey: notBeforeKey)
-			phase = manual ? .limited(until: until) : .idle
+			let data = try await fetch(feed)
+			outcome = .success(try ReleaseUpdate.available(in: data, installedVersion: installedVersion, feed: feed))
 		} catch {
-			phase = manual ? .unreachable : .idle
+			outcome = .failure(error)
+		}
+		let shown = manualWaiting || presenting
+		manualWaiting = false
+		switch outcome {
+		case .success(let update?):
+			available = update
+			phase = .available(update)
+			if !shown && defaults.string(forKey: notifiedVersionKey) != update.version {
+				Notifier.live.post("DisplayMind \(update.version) is available", "Choose Install DisplayMind \(update.version) in the DisplayMind menu.")
+			}
+			defaults.set(update.version, forKey: notifiedVersionKey)
+		case .success(nil):
+			available = nil
+			phase = shown ? .current : .idle
+		case .failure(FeedError.rateLimited(let until)):
+			defaults.set(until, forKey: notBeforeKey)
+			phase = shown ? .limited(until: until) : .idle
+		case .failure:
+			phase = shown ? .unreachable : .idle
 		}
 	}
 
@@ -259,6 +294,7 @@ enum ReleaseFeed {
 	}
 
 	func dismiss() {
+		manualWaiting = false
 		if !busy { phase = available.map(Phase.available) ?? .idle }
 		window?.close()
 	}

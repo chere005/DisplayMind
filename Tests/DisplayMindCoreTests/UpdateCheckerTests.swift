@@ -108,6 +108,84 @@ final class UpdateCheckerTests: XCTestCase {
 		do { _ = try await ReleaseFeed.fetch(feed, session: missing); XCTFail("expected a failure") }
 		catch { XCTAssertEqual(error as? FeedError, .unavailable) }
 	}
+
+	private func localList(_ version: String) throws -> Data {
+		let base = "http://127.0.0.1:18100/download/v\(version)/DisplayMind-\(version).dmg"
+		return try JSONSerialization.data(withJSONObject: [[
+			"tag_name": "v\(version)", "draft": false, "prerelease": false,
+			"assets": [["name": "DisplayMind-\(version).dmg", "state": "uploaded", "browser_download_url": base],
+			           ["name": "DisplayMind-\(version).dmg.sha256", "state": "uploaded", "browser_download_url": base + ".sha256"]]]])
+	}
+
+	@MainActor private func checker(presenting: Bool = false) -> UpdateChecker {
+		let checker = UpdateChecker(installedVersion: "1.0.0", feed: .current(environment: ["DISPLAYMIND_UPDATE_FEED": "http://127.0.0.1:18100"]),
+		                            defaults: UserDefaults(suiteName: "DisplayMind-tests-\(UUID().uuidString)")!)
+		checker.isPresenting = { presenting }
+		return checker
+	}
+
+	/// Choosing Check for Updates… while the quiet launch or daily check is still running shows that check's outcome,
+	/// never a window stuck on "Checking for Updates…".
+	@MainActor func testAManualCheckDuringAQuietCheckShowsItsOutcome() async throws {
+		let until = Date().addingTimeInterval(600)
+		let cases: [(Result<Data, Error>, UpdateChecker.Phase)] = [
+			(.success(try localList("1.0.0")), .current),
+			(.failure(FeedError.unavailable), .unreachable),
+			(.failure(URLError(.timedOut)), .unreachable),
+			(.failure(FeedError.rateLimited(until: until)), .limited(until: until))]
+		for (outcome, expected) in cases {
+			let checker = checker()
+			let gate = FetchGate()
+			var fetches = 0
+			checker.fetch = { _ in fetches += 1; return try await gate.wait() }
+			let quiet = Task { await checker.check() }
+			while !gate.waiting { await Task.yield() }
+			XCTAssertEqual(checker.phase, .checking)
+			await checker.check(manual: true)
+			XCTAssertEqual(checker.phase, .checking, "the manual request joins the running check")
+			gate.open(outcome)
+			await quiet.value
+			XCTAssertEqual(checker.phase, expected)
+			XCTAssertEqual(fetches, 1)
+		}
+
+		// The same when the window is opened from the Install item while a check is running.
+		let checker = checker()
+		let gate = FetchGate()
+		checker.fetch = { _ in try await gate.wait() }
+		let quiet = Task { await checker.check() }
+		while !gate.waiting { await Task.yield() }
+		await checker.check(manual: true)
+		gate.open(.success(try localList("1.1.0")))
+		await quiet.value
+		XCTAssertEqual(checker.phase, .available(try XCTUnwrap(checker.available)))
+		XCTAssertEqual(checker.available?.version, "1.1.0")
+	}
+
+	@MainActor func testAQuietCheckSaysNothingUnlessItFindsAnUpdate() async throws {
+		for outcome: Result<Data, Error> in [.success(try localList("1.0.0")), .failure(FeedError.unavailable)] {
+			let checker = checker()
+			checker.fetch = { _ in try outcome.get() }
+			await checker.check()
+			XCTAssertEqual(checker.phase, .idle)
+		}
+		let manual = checker()
+		manual.fetch = { _ in try self.localList("1.0.0") }
+		await manual.check(manual: true)
+		XCTAssertEqual(manual.phase, .current)
+	}
+
+	/// The daily check never replaces a result on screen with "Checking for Updates…".
+	@MainActor func testAQuietCheckLeavesAResultOnScreenAlone() async throws {
+		let checker = checker(presenting: true)
+		var fetches = 0
+		checker.fetch = { _ in fetches += 1; throw FeedError.unavailable }
+		await checker.check(manual: true)
+		XCTAssertEqual(checker.phase, .unreachable)
+		await checker.check()
+		XCTAssertEqual(checker.phase, .unreachable)
+		XCTAssertEqual(fetches, 1)
+	}
 }
 
 /// Serves fixture responses by URL path through URLProtocol: no sockets, no network.
@@ -137,4 +215,17 @@ final class FixtureServer: URLProtocol {
 		client?.urlProtocolDidFinishLoading(self)
 	}
 	override func stopLoading() {}
+}
+
+/// Holds a fixture fetch open until the test decides its outcome.
+@MainActor final class FetchGate {
+	private var continuation: CheckedContinuation<Data, Error>?
+	var waiting: Bool { continuation != nil }
+
+	func wait() async throws -> Data { try await withCheckedThrowingContinuation { continuation = $0 } }
+
+	func open(_ outcome: Result<Data, Error>) {
+		continuation?.resume(with: outcome)
+		continuation = nil
+	}
 }
