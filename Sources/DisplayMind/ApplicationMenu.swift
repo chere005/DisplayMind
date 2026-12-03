@@ -50,8 +50,11 @@ struct CaptureLayoutMenuItem: View {
 
 struct PresetMenuItems: View {
 	@ObservedObject var store: Store
+	@ObservedObject private var folderPreferences = MenuBarFolderPreferences.shared
 	private var groups: [PresetOrganization.Group] {
-		PresetOrganization.groups(settings: store.settings).filter { !$0.presets.isEmpty }
+		PresetOrganization.groups(settings: store.settings)
+			.filter { !$0.presets.isEmpty }
+			.filter { group in group.folder.map { folderPreferences.isVisible(folderID: $0.id) } ?? true }
 	}
 
 	var body: some View {
@@ -62,6 +65,11 @@ struct PresetMenuItems: View {
 		}
 		ForEach(groups) { group in
 			if group.id != groups.first?.id { Divider() }
+			if let folder = group.folder {
+				Text(folder.name).font(.system(size: 11, weight: .semibold))
+			} else if !(store.settings.presetFolders ?? []).isEmpty {
+				Text("Ungrouped").font(.system(size: 11, weight: .semibold))
+			}
 			ForEach(group.presets) { preset in
 				Button { Task { await store.apply(preset) } } label: {
 					if store.isActive(preset) { Label(preset.name, systemImage: "checkmark") }
@@ -70,6 +78,7 @@ struct PresetMenuItems: View {
 			}
 		}
 		if store.settings.presets.isEmpty { Text("No presets yet") }
+		else if groups.isEmpty { Text("No preset sections shown") }
 		Divider()
 		Toggle("Automatic Switching", isOn: Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation))
 	}

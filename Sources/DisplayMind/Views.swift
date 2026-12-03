@@ -69,6 +69,7 @@ struct StatusMessage: View {
 
 struct MainView: View {
     @ObservedObject var store: Store
+    @ObservedObject private var menuBarFolderPreferences = MenuBarFolderPreferences.shared
     @State private var deletingPreset: Preset?
     @State private var deletingRule: ConnectionRule?
     /// The preset whose name is being edited in place in the sidebar.
@@ -327,11 +328,16 @@ struct MainView: View {
                 .accessibilityValue(containsSelection ? "Contains selected preset" : "")
                 .disabled(locked)
             Menu {
-                Button("Rename folder…") { folderEditor = FolderEditor(folder: folder) }
-                Button("Remove folder…", role: .destructive) { deletingFolder = folder }
+                Toggle("Show in menu bar", isOn: Binding(
+                    get: { menuBarFolderPreferences.isVisible(folderID: folder.id) },
+                    set: { menuBarFolderPreferences.setVisible($0, folderID: folder.id) }
+                ))
+                Divider()
+                Button("Rename folder…") { folderEditor = FolderEditor(folder: folder) }.disabled(locked)
+                Button("Remove folder…", role: .destructive) { deletingFolder = folder }.disabled(locked)
             } label: { Image(systemName: "ellipsis").frame(width: 22, height: 24) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Folder actions").accessibilityLabel("Actions for \(folder.name)").disabled(locked)
+                .help("Folder actions").accessibilityLabel("Actions for \(folder.name)")
         }.padding(.leading, 8).padding(.trailing, 4).padding(.top, 5)
             .background(folder.collapsed && containsSelection ? Branding.selection : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contextMenu {
