@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import DisplayMindCore
 
 struct DisplayMindCommands: Commands {
 	@ObservedObject var store: Store
@@ -49,6 +50,9 @@ struct CaptureLayoutMenuItem: View {
 
 struct PresetMenuItems: View {
 	@ObservedObject var store: Store
+	private var groups: [PresetOrganization.Group] {
+		PresetOrganization.groups(settings: store.settings).filter { !$0.presets.isEmpty }
+	}
 
 	var body: some View {
 		if store.pending != nil {
@@ -56,11 +60,14 @@ struct PresetMenuItems: View {
 			Button("Keep Now", action: store.keep)
 			Divider()
 		}
-		ForEach(store.settings.presets) { preset in
-			Button { Task { await store.apply(preset) } } label: {
-				if store.isActive(preset) { Label(preset.name, systemImage: "checkmark") }
-				else { Text(preset.name) }
-			}.disabled(!store.canStartLayoutCommand || store.unavailable(preset) != nil)
+		ForEach(groups) { group in
+			if group.id != groups.first?.id { Divider() }
+			ForEach(group.presets) { preset in
+				Button { Task { await store.apply(preset) } } label: {
+					if store.isActive(preset) { Label(preset.name, systemImage: "checkmark") }
+					else { Text(preset.name) }
+				}.disabled(!store.canStartLayoutCommand || store.unavailable(preset) != nil)
+			}
 		}
 		if store.settings.presets.isEmpty { Text("No presets yet") }
 		Divider()
