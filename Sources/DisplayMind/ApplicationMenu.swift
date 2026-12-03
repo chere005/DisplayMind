@@ -56,6 +56,12 @@ struct PresetMenuItems: View {
 			.filter { !$0.presets.isEmpty }
 			.filter { group in group.folder.map { folderPreferences.isVisible(folderID: $0.id) } ?? true }
 	}
+	private func sectionHeader(_ title: String) -> Text {
+		var attributed = AttributedString(title)
+		attributed.foregroundColor = Branding.text
+		attributed.font = .system(size: 12, weight: .bold)
+		return Text(attributed)
+	}
 
 	var body: some View {
 		if store.pending != nil {
@@ -66,11 +72,9 @@ struct PresetMenuItems: View {
 		ForEach(groups) { group in
 			if group.id != groups.first?.id { Divider() }
 			if let folder = group.folder {
-				Label(folder.name, systemImage: "folder.fill")
-					.font(.system(size: 11, weight: .semibold)).foregroundStyle(Branding.text)
+				sectionHeader(folder.name)
 			} else if !(store.settings.presetFolders ?? []).isEmpty {
-				Label("Ungrouped", systemImage: "tray.full.fill")
-					.font(.system(size: 11, weight: .semibold)).foregroundStyle(Branding.text)
+				sectionHeader("Ungrouped")
 			}
 			ForEach(group.presets) { preset in
 				Button { Task { await store.apply(preset) } } label: {
