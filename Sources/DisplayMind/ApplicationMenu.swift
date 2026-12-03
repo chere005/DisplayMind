@@ -66,9 +66,11 @@ struct PresetMenuItems: View {
 		ForEach(groups) { group in
 			if group.id != groups.first?.id { Divider() }
 			if let folder = group.folder {
-				Text(folder.name).font(.system(size: 11, weight: .semibold))
+				Label(folder.name, systemImage: "folder.fill")
+					.font(.system(size: 11, weight: .semibold)).foregroundStyle(Branding.text)
 			} else if !(store.settings.presetFolders ?? []).isEmpty {
-				Text("Ungrouped").font(.system(size: 11, weight: .semibold))
+				Label("Ungrouped", systemImage: "tray.full.fill")
+					.font(.system(size: 11, weight: .semibold)).foregroundStyle(Branding.text)
 			}
 			ForEach(group.presets) { preset in
 				Button { Task { await store.apply(preset) } } label: {
