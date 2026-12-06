@@ -72,3 +72,20 @@ public enum AirPlayMenuExtras {
         identifier == "com.apple.menuextra.controlcenter" || ["Control Center", "Control Centre"].contains(description)
     }
 }
+
+extension AirPlayConnection {
+    /// The preset's receiver is already casting, but macOS gave its display a new id: use the live display instead of
+    /// stopping it as unknown and connecting again. `online` maps each live AirPlay display id to its receiver's name.
+    public static func adoptingLiveDisplay(_ preset: Preset, online: [String: String]) -> Preset {
+        guard let target = preset.airPlay, online[target.displayID] == nil else { return preset }
+        let live = online.filter { !$0.value.isEmpty && AirPlaySelection.normalized($0.value) == AirPlaySelection.normalized(target.receiverName) }
+        guard live.count == 1, let id = live.first?.key, !preset.displays.contains(where: { $0.id == id }) else { return preset }
+        var preset = preset
+        for d in preset.displays.indices {
+            if preset.displays[d].id == target.displayID { preset.displays[d].id = id }
+            if preset.displays[d].mirrorOf == target.displayID { preset.displays[d].mirrorOf = id }
+        }
+        preset.airPlay?.displayID = id
+        return preset
+    }
+}

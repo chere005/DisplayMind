@@ -502,7 +502,7 @@ import ServiceManagement
             displays = current
             airPlayOnline = cast
             reconcileDisplayIdentities()
-            preset = currentPresetReferences(preset)
+            preset = AirPlayConnection.adoptingLiveDisplay(currentPresetReferences(preset), online: cast)
             if let reason = Configuration.availability(preset, connected: Set(current.map(\.id))) { throw DisplayMindError(reason) }
             _ = try Configuration.arguments(for: preset.displays)
             // The preset says which displays there are. An AirPlay display it has no place for is a stream to stop.

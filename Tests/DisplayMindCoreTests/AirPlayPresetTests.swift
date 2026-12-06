@@ -109,6 +109,20 @@ final class AirPlayPresetTests: XCTestCase {
         XCTAssertNil(store.menuError); XCTAssertEqual(store.airPlayOnline, [displayB: receiver])
     }
 
+    @MainActor func testAReceiverAlreadyCastingUnderANewDisplayIDIsNeitherStoppedNorConnectedAgain() async throws {
+        // macOS gave the cast display a new id since the preset was saved; the receiver is already connected.
+        set(casting: true)
+        let old = "00000000-0000-0000-0000-0000000000AA"
+        var saved = television; saved.id = old; saved.x = 0
+        var mirrored = laptop; mirrored.mirrorOf = old
+        let preset = Preset(name: "Casted", displays: [saved, mirrored], confirmed: true, airPlay: AirPlayDestination(receiverName: receiver, displayID: old))
+        let store = try makeStore(presets: [preset])
+        await store.apply(preset)
+        XCTAssertEqual(world.read { $0.calls }, [], "the live stream is used as it is")
+        XCTAssertEqual(world.read { $0.online }, [displayA, displayB])
+        XCTAssertNil(store.menuError)
+    }
+
     @MainActor func testKeepingTheChangeLeavesTheStreamStopped() async throws {
         set(casting: true)
         let solo = Preset(name: "Solo Laptop", displays: [laptop], confirmed: true)
