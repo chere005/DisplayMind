@@ -95,3 +95,15 @@ final class AirPlayTests: XCTestCase {
         XCTAssertFalse(store.defaultRuleDevices(for: edited).contains { $0.id == "display:\(displayB)" })
     }
 }
+
+final class AirPlayMenuExtrasTests: XCTestCase {
+    func testScreenMirroringExtraOnEveryMacOS() {
+        XCTAssertTrue(AirPlayMenuExtras.isScreenMirroring(identifier: "com.apple.menuextra.screenmirroring", description: ""))
+        // macOS 27 hosts the extras in MenuBarAgent with a hyphenated identifier.
+        XCTAssertTrue(AirPlayMenuExtras.isScreenMirroring(identifier: "com.apple.menuextra.screen-mirroring", description: ""))
+        XCTAssertFalse(AirPlayMenuExtras.isScreenMirroring(identifier: "com.apple.menuextra.wifi", description: "Wi‑Fi"))
+        XCTAssertTrue(AirPlayMenuExtras.hostBundleIdentifiers.contains("com.apple.MenuBarAgent"))
+        XCTAssertEqual(AirPlayMenuExtras.hostBundleIdentifiers.first, "com.apple.controlcenter")
+        XCTAssertTrue(AirPlayMenuExtras.isControlCenter(identifier: "com.apple.menuextra.controlcenter", description: ""))
+    }
+}

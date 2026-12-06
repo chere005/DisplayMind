@@ -59,3 +59,16 @@ public enum AirPlayConnection {
         }
     }
 }
+
+/// Which menu-bar extras open Screen Mirroring and Control Center. macOS 13–26 host them in Control Center;
+/// macOS 27 moved every extra into MenuBarAgent and renamed Screen Mirroring's identifier.
+public enum AirPlayMenuExtras {
+    public static let hostBundleIdentifiers = ["com.apple.controlcenter", "com.apple.MenuBarAgent"]
+    public static func isScreenMirroring(identifier: String, description: String) -> Bool {
+        ["com.apple.menuextra.airplay", "com.apple.menuextra.screenmirroring", "com.apple.menuextra.screen-mirroring"].contains(identifier) ||
+            description == "Screen Mirroring"
+    }
+    public static func isControlCenter(identifier: String, description: String) -> Bool {
+        identifier == "com.apple.menuextra.controlcenter" || ["Control Center", "Control Centre"].contains(description)
+    }
+}
