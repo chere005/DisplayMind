@@ -1,6 +1,6 @@
 # DisplayMind
 
-A small native macOS app for display presets and connection-based defaults.
+Easily switch between different display configurations. More well tested on Mac than Windows.
 
 [DisplayMind for Windows](Windows/README.md) is a native C++/Win32 companion with display presets, monitor recognition across docks, connection rules, sound selection, Miracast control, and independent recovery. Windows builds and releases use the tools in `Windows/tools` and `windows-vX.Y.0` tags.
 
