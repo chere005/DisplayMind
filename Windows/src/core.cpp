@@ -43,7 +43,7 @@ void validate(const Preset& p) {
 	for (const auto& name:{p.outputName,p.inputName}) require(name.empty() || label(name),"Invalid saved audio device name.");
 }
 void validate(const Settings& s) {
-	require(s.schema == 1, "These Windows settings are from a newer DisplayMind. The file has been preserved.");
+	require(s.schema == kSettingsSchema, "These Windows settings are from a newer DisplayMind. The file has been preserved.");
 	require(s.presets.size() <= 1000 && s.rules.size() <= 1000 && s.known.size() <= 10000 && s.folders.size() <= 1000, "Settings contain too many entries.");
 	std::set<std::string> folders;
 	for (const auto& f : s.folders) require(label(f.id, 128) && label(f.name) && folders.insert(f.id).second, "Invalid or duplicate preset folder.");
@@ -346,13 +346,16 @@ Json encode(const Settings& s) {
 		ps.push_back(Json::Object{{"id", p.id}, {"name", p.name}, {"displays", ds}, {"confirmed", p.confirmed}, {"receiver", p.receiver}, {"wirelessDisplay", p.wirelessDisplay}, {"audioOutput", p.audio.output}, {"audioInput", p.audio.input},{"audioOutputName",p.outputName},{"audioInputName",p.inputName},{"folder",p.folder}});
 	}
 	for (const auto& r : s.rules) rs.push_back(Json::Object{{"id", r.id}, {"name", r.name}, {"preset", r.preset}, {"required", encDevices(r.required)}, {"absent", encDevices(r.absent)}, {"exactDisplays", r.exact}, {"enabled", r.enabled}});
-	for (const auto& f : s.folders) folders.push_back(Json::Object{{"id",f.id},{"name",f.name},{"collapsed",f.collapsed}});
-	return Json::Object{{"schemaVersion", s.schema}, {"platform", "windows"}, {"automationEnabled", s.automatic}, {"presets", ps}, {"rules", rs}, {"knownDevices", encDevices(s.known)}, {"folders",folders}};
+	for (const auto& f : s.folders) folders.push_back(Json::Object{{"id",f.id},{"name",f.name},{"collapsed",f.collapsed},{"showInMenu",f.showInMenu}});
+	return Json::Object{{"schemaVersion", s.schema}, {"platform", "windows"}, {"automationEnabled", s.automatic}, {"checkForUpdates", s.checkUpdates}, {"presets", ps}, {"rules", rs}, {"knownDevices", encDevices(s.known)}, {"folders",folders}};
 }
 Settings decodeSettings(const Json& j) {
 	Settings s; s.schema = j.at("schemaVersion").number();
+	// Schema 1 (Windows 0.3.0) has no update or menu preferences; every field it holds carries over unchanged.
+	require(s.schema >= 1 && s.schema <= kSettingsSchema, "These Windows settings are from a newer DisplayMind. The file has been preserved.");
+	s.schema = kSettingsSchema;
 	require(j.str("platform") == "windows", "These are not Windows settings. Mac identifiers and display modes cannot be applied on Windows.");
-	s.automatic = j.flag("automationEnabled", true);
+	s.automatic = j.flag("automationEnabled", true); s.checkUpdates = j.flag("checkForUpdates", true);
 	for (const auto& v : j.at("presets").array()) {
 		Preset p; p.id = v.at("id").string(); p.name = v.at("name").string(); p.confirmed = v.flag("confirmed"); p.receiver = v.str("receiver"); p.wirelessDisplay = v.str("wirelessDisplay"); p.audio = {v.str("audioOutput"), v.str("audioInput")};
 		p.outputName=v.str("audioOutputName"); p.inputName=v.str("audioInputName"); p.folder=v.str("folder");
@@ -360,7 +363,7 @@ Settings decodeSettings(const Json& j) {
 	}
 	for (const auto& v : j.at("rules").array()) { Rule r; r.id = v.at("id").string(); r.name = v.at("name").string(); r.preset = v.at("preset").string(); r.required = decDevices(v.at("required")); r.absent = decDevices(v.at("absent")); r.enabled = v.flag("enabled", true); r.exact = v.flag("exactDisplays", true); s.rules.push_back(r); }
 	if (j.has("knownDevices")) s.known = decDevices(j.at("knownDevices"));
-	if (j.has("folders")) for (const auto& f : j.at("folders").array()) s.folders.push_back({f.at("id").string(), f.at("name").string(), f.flag("collapsed")});
+	if (j.has("folders")) for (const auto& f : j.at("folders").array()) s.folders.push_back({f.at("id").string(), f.at("name").string(), f.flag("collapsed"), f.flag("showInMenu", true)});
 	validate(s); return s;
 }
 Hardware demoHardware() {

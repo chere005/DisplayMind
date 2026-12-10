@@ -1,4 +1,5 @@
 #include "windows.hpp"
+#include "version.h"
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <initguid.h>
@@ -60,7 +61,16 @@ void atomicWrite(const fs::path& path, const std::string& text) {
 	if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { error = GetLastError(); DeleteFileW(tmp.c_str()); throw std::runtime_error("Cannot replace settings: " + systemError(error)); }
 }
 Settings loadSettings(const fs::path& folder) { auto path = folder / L"settings.json"; return fs::exists(path) ? decodeSettings(Json::parse(readText(path))) : Settings{}; }
-void saveSettings(const fs::path& folder, const Settings& s) { validate(s); atomicWrite(folder / L"settings.json", encode(s).dump() + "\n"); }
+void saveSettings(const fs::path& folder, const Settings& s) {
+	validate(s);
+	// The first save over a Windows 0.3.0 (schema 1) file keeps that file next to the migrated one.
+	auto path = folder / L"settings.json", backup = folder / L"settings.schema1.json";
+	std::error_code ignored;
+	if (fs::exists(path, ignored) && !fs::exists(backup, ignored)) {
+		try { if (Json::parse(readText(path)).at("schemaVersion").number() == 1) fs::copy_file(path, backup, ignored); } catch (const std::exception&) {}
+	}
+	atomicWrite(path, encode(s).dump() + "\n");
+}
 std::wstring quoteArg(const std::wstring& arg) {
 	std::wstring out = L"\""; size_t slash = 0;
 	for (auto c : arg) {
@@ -476,6 +486,6 @@ Json diagnostics(Backend& backend) {
 			}
 		} catch (const std::exception& e) { validation=Json::Object{{"succeeded",false},{"message",e.what()}}; }
 	}
-	return Json::Object{{"platform", "windows"}, {"version", "0.3.0"}, {"readOnly", true}, {"displays", displays}, {"devices", devices}, {"audioDevices", audio}, {"audioError",h.audioError}, {"defaultOutput", h.audio.output}, {"defaultInput", h.audio.input},{"displayConfigurationValidation",validation}};
+	return Json::Object{{"platform", "windows"}, {"version", DM_VERSION_STRING}, {"readOnly", true}, {"displays", displays}, {"devices", devices}, {"audioDevices", audio}, {"audioError",h.audioError}, {"defaultOutput", h.audio.output}, {"defaultInput", h.audio.input},{"displayConfigurationValidation",validation}};
 }
 }

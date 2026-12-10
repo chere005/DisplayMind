@@ -1,0 +1,33 @@
+DisplayMind for Windows: licenses and notices
+=============================================
+
+DisplayMind is distributed under the MIT License; the full text is in the LICENSE file
+installed next to this one.
+
+Copyright (c) 2026 Sean Cheren
+
+Components
+----------
+
+1. src/json.hpp (the strict JSON codec) and every other source file under Windows/ were
+   written for DisplayMind and are covered by the MIT License above. They include no code
+   from nlohmann/json or any other JSON library.
+
+2. The application icon is DisplayMind's own mark (the "DM" tile), under the same MIT License.
+
+3. The Microsoft Visual C++ runtime is linked statically into DisplayMind.exe and the setup
+   program. It is redistributed under the Microsoft Visual Studio redistribution terms
+   (the "distributable code" provisions of the Visual Studio license).
+
+4. Windows system libraries (user32, gdi32, GDI+, WinHTTP, CoreAudio, SetupAPI, UI Automation,
+   Shell and others) are part of Windows and are not redistributed.
+
+Not included on Windows
+-----------------------
+
+The macOS app bundles displayplacer (MIT License, Copyright (c) 2015 jakehilborn). That
+program is not part of the Windows build, which uses the Windows display configuration APIs.
+Its license ships with the macOS app only.
+
+No Electron, WebView, .NET runtime, NuGet package or downloaded runtime is part of DisplayMind
+for Windows.

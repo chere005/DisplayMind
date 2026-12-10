@@ -1,10 +1,8 @@
-param([ValidateSet('Debug','Release')][string]$Configuration = 'Release', [switch]$Analyze, [switch]$Tests)
+param([ValidateSet('Debug','Release')][string]$Configuration = 'Release', [switch]$Analyze, [switch]$Tests, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio 2022 C++ Build Tools with Windows 10/11 SDK are required.' }
-$msbuild = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-if (-not $msbuild) { throw 'Install the Desktop development with C++ workload.' }
+. (Join-Path $PSScriptRoot 'common.ps1')
+$msbuild = Get-MSBuildPath
 $lockPath = Join-Path $root 'build.lock'
 $lock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 try {
@@ -15,3 +13,5 @@ try {
 		if ($LASTEXITCODE -ne 0) { throw "Native test build failed ($LASTEXITCODE)." }
 	}
 } finally { $lock.Dispose() }
+# -Setup also builds dist\DisplayMind-Setup.exe around the app just built (package.ps1 builds the release one after preflight).
+if ($Setup) { Build-Setup -Root $root -ExecutablePath (Join-Path $root 'dist\DisplayMind.exe') | Out-Null }

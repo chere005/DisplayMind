@@ -5,6 +5,7 @@
 #include <functional>
 
 namespace dm {
+constexpr int kSettingsSchema = 2;
 struct Mode {
 	int width = 1920, height = 1080, numerator = 60, denominator = 1;
 	double hz() const { return denominator ? double(numerator) / denominator : 0; }
@@ -57,11 +58,13 @@ struct Rule {
 struct PresetFolder {
 	std::string id, name;
 	bool collapsed = false;
+	bool showInMenu = true;
 	bool operator==(const PresetFolder&) const = default;
 };
 struct Settings {
-	int schema = 1;
+	int schema = kSettingsSchema;
 	bool automatic = true;
+	bool checkUpdates = true;
 	std::vector<Preset> presets;
 	std::vector<Rule> rules;
 	std::vector<Device> known;

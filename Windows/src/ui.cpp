@@ -1,4 +1,6 @@
 #include "recovery.hpp"
+#include "update_ui.hpp"
+#include "ui_kit.hpp"
 #include <commctrl.h>
 #include <uxtheme.h>
 #include <dwmapi.h>
@@ -18,8 +20,8 @@
 using namespace Gdiplus;
 using Microsoft::WRL::ComPtr;
 namespace dm {
-constexpr UINT WM_HARDWARE = WM_APP + 1, WM_WORK = WM_APP + 2, WM_TRAY = WM_APP + 3;
-constexpr UINT ID_FALLBACK = 1, ID_DEBOUNCE = 2, ID_ATTENTION = 3;
+constexpr UINT WM_HARDWARE = WM_APP + 1, WM_WORK = WM_APP + 2, WM_TRAY = WM_APP + 3, WM_UPDATE = WM_APP + 4;
+constexpr UINT ID_FALLBACK = 1, ID_DEBOUNCE = 2, ID_ATTENTION = 3, ID_UPDATE_LAUNCH = 4, ID_UPDATE_DAILY = 5;
 constexpr int MenuCommand = -1;
 enum Control {
 	C_PRESETS = 100, C_CAPTURE, C_RULES, C_AUTOMATIC, C_LOGIN, C_FOLDER, C_REFRESH, C_SETTINGS,
@@ -29,11 +31,13 @@ enum Control {
 	C_RENAME = 200, C_DUPLICATE, C_DELETE, C_QUIT, C_DISMISS, C_DIAGNOSTICS, C_SHOW, C_SYSTEM_DISPLAY, C_SYSTEM_SOUND,
 	C_TAB_DISPLAY = 350, C_TAB_SOUND, C_TAB_WIRELESS, C_RETRY_RECOVERY, C_ERROR_DETAILS,
 	C_FILTER, C_FILTER_DISPLAYS, C_FILTER_MODE, C_CLEAR_FILTER, C_ADD_FOLDER, C_INLINE_NAME, C_INLINE_SAVE, C_INLINE_CANCEL,
-	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_MOVE_PRESET = 2000
+	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_FOLDER_TRAY, C_UPDATE_CHECK, C_UPDATE_INSTALL, C_UPDATE_AUTO, C_UPDATE_BUTTON, C_MOVE_PRESET = 2000
 };
 enum class Page { presets, rules, editor, ruleEditor };
 enum class NameTarget { none, preset, newFolder, folder };
 struct SidebarRow { std::string id; bool heading = false; };
+// One line of the tray menu. The real menu and the --tray-menu preview are both built from this list.
+struct MenuEntry { enum class Kind { item, separator, heading } kind = Kind::item; std::wstring text; int id = 0; bool checked = false, disabled = false; };
 struct Palette { COLORREF bg, side, card, border, text, secondary, accent, selection, button; };
 static Palette palette(bool dark) { return dark ? Palette{RGB(29,29,31), RGB(35,35,37), RGB(40,40,43), RGB(61,61,65), RGB(239,239,242), RGB(164,164,174), RGB(103,207,230), RGB(43,70,80), RGB(56,56,60)} : Palette{RGB(247,248,250), RGB(239,241,244), RGB(255,255,255), RGB(218,222,229), RGB(30,34,43), RGB(99,107,122), RGB(0,111,148), RGB(216,235,243), RGB(232,235,240)}; }
 static bool systemDark() { DWORD value = 1, size = sizeof(value); RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size); return value == 0; }
@@ -75,6 +79,74 @@ static HICON makeIcon() {
 	HBITMAP mask = CreateBitmap(64,64,1,1,nullptr); ICONINFO info{TRUE,0,0,mask,bitmap}; HICON icon = CreateIconIndirect(&info);
 	SelectObject(mem,old); DeleteDC(mem); ReleaseDC(nullptr,dc); DeleteObject(mask); DeleteObject(bitmap); return icon;
 }
+// Tray menu section headings are owner-drawn disabled items. They sit on whatever background the system menu has and pick
+// a lavender that keeps 4.5:1 contrast on it, light or dark.
+static COLORREF menuSectionColor(COLORREF background) {
+	int luminance = (299 * GetRValue(background) + 587 * GetGValue(background) + 114 * GetBValue(background)) / 1000;
+	return luminance < 128 ? RGB(191,161,242) : RGB(112,69,168);
+}
+static HFONT menuFont(UINT dpi, bool bold) {
+	NONCLIENTMETRICSW metrics{sizeof(metrics)};
+	SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi);
+	if (bold) metrics.lfMenuFont.lfWeight = FW_BOLD;
+	return CreateFontIndirectW(&metrics.lfMenuFont);
+}
+static void drawMenuHeading(HDC dc, const RECT& rc, const std::wstring& text, COLORREF background, HFONT font, int indent) {
+	SetBkMode(dc, TRANSPARENT); auto old = SelectObject(dc, font); SetTextColor(dc, menuSectionColor(background));
+	RECT r = rc; r.left += indent; DrawTextW(dc, text.c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX); SelectObject(dc, old);
+}
+static std::wstring headingText(const std::vector<std::wstring>& headings, ULONG_PTR data) { return data >= 1 && data <= headings.size() ? headings[data - 1] : std::wstring(); }
+static void measureMenuItem(HWND window, MEASUREITEMSTRUCT* item, const std::vector<std::wstring>& headings) {
+	UINT dpi = GetDpiForWindow(window); HDC dc = GetDC(window); auto font = menuFont(dpi, true); auto old = SelectObject(dc, font);
+	SIZE size{}; auto text = headingText(headings, item->itemData); GetTextExtentPoint32W(dc, text.c_str(), int(text.size()), &size);
+	SelectObject(dc, old); DeleteObject(font); ReleaseDC(window, dc);
+	item->itemWidth = UINT(size.cx + MulDiv(34, int(dpi), 96)); item->itemHeight = UINT(std::max<int>(size.cy + MulDiv(12, int(dpi), 96), MulDiv(28, int(dpi), 96)));
+}
+static void drawMenuItem(HWND window, DRAWITEMSTRUCT* item, const std::vector<std::wstring>& headings) {
+	UINT dpi = GetDpiForWindow(window); COLORREF background = GetSysColor(COLOR_MENU);
+	if (auto theme = OpenThemeData(window, L"MENU")) { DrawThemeBackground(theme, item->hDC, 9, 0, &item->rcItem, nullptr); background = GetPixel(item->hDC, item->rcItem.left + 1, item->rcItem.top + 1); CloseThemeData(theme); }
+	else FillRect(item->hDC, &item->rcItem, GetSysColorBrush(COLOR_MENU));
+	if (background == CLR_INVALID) background = GetSysColor(COLOR_MENU);
+	auto font = menuFont(dpi, true); drawMenuHeading(item->hDC, item->rcItem, headingText(headings, item->itemData), background, font, MulDiv(30, int(dpi), 96)); DeleteObject(font);
+}
+// --tray-menu: the entries the tray would show, drawn with the system menu metrics on a light or dark menu surface.
+static void renderTrayMenuPreview(const std::vector<MenuEntry>& entries, bool dark, const fs::path& png) {
+	UINT dpi = GetDpiForSystem(); auto S = [&](int v) { return MulDiv(v, int(dpi), 96); };
+	COLORREF surface = dark ? RGB(44,44,44) : RGB(242,242,242), text = dark ? RGB(255,255,255) : RGB(0,0,0), grayed = dark ? RGB(150,150,150) : RGB(131,131,131), line = dark ? RGB(84,84,84) : RGB(215,215,215), edge = dark ? RGB(72,72,72) : RGB(200,200,200), outside = dark ? RGB(29,29,31) : RGB(247,248,250);
+	auto regular = menuFont(dpi, false), bold = menuFont(dpi, true);
+	HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+	int textWidth = 0, itemHeight = S(30), headingHeight = S(30), separatorHeight = S(9), height = 0;
+	auto old = SelectObject(dc, regular);
+	for (const auto& e : entries) {
+		SIZE size{}; SelectObject(dc, e.kind == MenuEntry::Kind::heading ? bold : regular); GetTextExtentPoint32W(dc, e.text.c_str(), int(e.text.size()), &size); textWidth = std::max<int>(textWidth, size.cx);
+		height += e.kind == MenuEntry::Kind::separator ? separatorHeight : e.kind == MenuEntry::Kind::heading ? headingHeight : itemHeight;
+	}
+	int menuWidth = std::max(S(250), textWidth + S(30) + S(44)), margin = S(18), menuHeight = height + S(10);
+	int width = menuWidth + margin * 2, total = menuHeight + margin * 2;
+	HBITMAP bitmap = CreateCompatibleBitmap(screen, width, total); SelectObject(dc, bitmap);
+	{ HBRUSH brush = CreateSolidBrush(outside); RECT all{0,0,width,total}; FillRect(dc, &all, brush); DeleteObject(brush); }
+	RECT box{margin, margin, margin + menuWidth, margin + menuHeight};
+	{ HBRUSH brush = CreateSolidBrush(surface), border = CreateSolidBrush(edge); FillRect(dc, &box, brush); FrameRect(dc, &box, border); DeleteObject(brush); DeleteObject(border); }
+	SetBkMode(dc, TRANSPARENT);
+	int y = box.top + S(5);
+	for (const auto& e : entries) {
+		if (e.kind == MenuEntry::Kind::separator) {
+			HPEN pen = CreatePen(PS_SOLID, 1, line); auto before = SelectObject(dc, pen); MoveToEx(dc, box.left + S(30), y + separatorHeight / 2, nullptr); LineTo(dc, box.right - S(6), y + separatorHeight / 2); SelectObject(dc, before); DeleteObject(pen);
+			y += separatorHeight; continue;
+		}
+		if (e.kind == MenuEntry::Kind::heading) { RECT r{box.left + 1, y, box.right - 1, y + headingHeight}; drawMenuHeading(dc, r, e.text, surface, bold, S(30)); y += headingHeight; continue; }
+		RECT r{box.left + S(30), y, box.right - S(10), y + itemHeight};
+		SelectObject(dc, regular); SetTextColor(dc, e.disabled ? grayed : text);
+		DrawTextW(dc, e.text.c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+		if (e.checked) { RECT c{box.left + S(8), y, box.left + S(28), y + itemHeight}; DrawTextW(dc, L"\u2713", -1, &c, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX); }
+		y += itemHeight;
+	}
+	SelectObject(dc, old);
+	{ Bitmap image(bitmap, nullptr); CLSID encoder{}; UINT size = 0, count = 0; GetImageEncodersSize(&count, &size); std::vector<BYTE> data(size); auto codecs = reinterpret_cast<ImageCodecInfo*>(data.data()); GetImageEncoders(count, size, codecs);
+	  for (UINT i = 0; i < count; ++i) if (std::wstring(codecs[i].MimeType) == L"image/png") encoder = codecs[i].Clsid;
+	  fs::create_directories(png.parent_path()); if (image.Save(png.c_str(), &encoder, nullptr) != Ok) throw std::runtime_error("Cannot save preview PNG"); }
+	DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(nullptr, screen); DeleteObject(regular); DeleteObject(bold);
+}
 struct WorkResult { bool refresh = false, automatic = false; int64_t until = 0; Hardware hardware; std::string error, note, transaction, preset; };
 class Window {
 public:
@@ -112,6 +184,9 @@ public:
 	NOTIFYICONDATAW tray{};
 	UINT taskbarCreated = 0;
 	HICON icon = nullptr;
+	std::unique_ptr<UpdateController> updates;
+	std::string offeredVersion, previewUpdate;
+	std::vector<std::wstring> menuHeadings;
 	std::thread worker;
 	int width = 1180, height = 820, scroll = 0, totalHeight = 0;
 	float dpi = 1;
@@ -192,6 +267,7 @@ public:
 	void startNameEdit(NameTarget target, const std::string& id, const std::string& name);
 	void saveName();
 	void menu(bool trayMenu = false, const std::string& folderId = {});
+	std::vector<MenuEntry> trayEntries() const;
 	void show() { ShowWindow(hwnd,SW_RESTORE); SetForegroundWindow(hwnd); }
 	ConnectionGate gate;
 	static LRESULT CALLBACK procedure(HWND w, UINT m, WPARAM a, LPARAM b);
@@ -253,6 +329,7 @@ void Window::build() {
 		auto p = selectedPreset();
 		button(L"Apply preset",C_APPLY,right-356,25,122); button(L"Edit preset…",C_EDIT,right-224,25,156); button(L"•••",C_MORE,right-56,25,56);
 		button(L"↻",C_REFRESH,right-36,footer+10,36,32);
+		if (!offeredVersion.empty()) button(L"Update to " + wide(offeredVersion),C_UPDATE_BUTTON,right-36-8-168,footer+10,168,32);
 		if (p) {
 			canvas = add(L"DisplayMind.Canvas",L"Display arrangement",300,left,108,content,240);
 			int y = 382;
@@ -395,7 +472,7 @@ void Window::paint(HDC dc) {
 		if (side) {
 			float y = float(std::max(height,760)-54); g.DrawLine(&border,240.0f,y,float(width),y); std::string shown = !error.empty() ? error : status;
 			if (fixture) shown = "Preview · fixture backend only · " + shown;
-			drawText(g,wide(shown),RectF(float(left),y+15,float(content-60),31),12,error.empty() ? c.secondary : (dark ? RGB(255,174,143) : RGB(166,55,15)));
+			drawText(g,wide(shown),RectF(float(left),y+15,float(content-60-(page==Page::presets && !offeredVersion.empty() ? 180 : 0)),31),12,error.empty() ? c.secondary : (dark ? RGB(255,174,143) : RGB(166,55,15)));
 		}
 	}
 	BitBlt(dc,0,0,client.right,client.bottom,memory,0,0,SRCCOPY); SelectObject(memory,old); DeleteObject(bitmap); DeleteDC(memory);
@@ -708,24 +785,71 @@ void Window::deviceCondition() {
 	std::erase_if(draftRule.required,[&](const auto& a) { return a.id==d.id; }); std::erase_if(draftRule.absent,[&](const auto& a) { return a.id==d.id; }); if (condition==1) draftRule.required.push_back(d); if (condition==2) draftRule.absent.push_back(d);
 	std::wstring value=condition==1 ? L"Must be connected" : condition==2 ? L"Must be absent" : L"Ignore"; ListView_SetItemText(ctl(C_DEVICES),i,2,value.data());
 }
+std::vector<MenuEntry> Window::trayEntries() const {
+	using Kind = MenuEntry::Kind;
+	std::vector<MenuEntry> entries;
+	auto item = [&](std::wstring text, int id, bool checked = false, bool disabled = false) { entries.push_back({Kind::item, std::move(text), id, checked, disabled}); };
+	auto separator = [&] { if (!entries.empty() && entries.back().kind != Kind::separator) entries.push_back({Kind::separator, {}, 0, false, false}); };
+	item(L"Open DisplayMind", C_SHOW);
+	separator();
+	// Presets follow their folders, like the Mac menu: a heading per folder, a separator between groups, folders switched off
+	// with "Show in tray menu" left out, and the Ungrouped heading only once folders exist.
+	struct Group { const PresetFolder* folder; std::vector<size_t> presets; };
+	std::vector<Group> groups;
+	for (const auto& section : settings.folders) {
+		Group group{&section, {}};
+		for (size_t i = 0; i < settings.presets.size(); ++i) if (settings.presets[i].folder == section.id) group.presets.push_back(i);
+		if (!group.presets.empty() && section.showInMenu) groups.push_back(std::move(group));
+	}
+	Group ungrouped{nullptr, {}};
+	for (size_t i = 0; i < settings.presets.size(); ++i) if (settings.presets[i].folder.empty()) ungrouped.presets.push_back(i);
+	if (!ungrouped.presets.empty()) groups.push_back(std::move(ungrouped));
+	const auto* current = activePreset();
+	for (size_t g = 0; g < groups.size(); ++g) {
+		if (g) separator();
+		if (groups[g].folder) entries.push_back({Kind::heading, wide(groups[g].folder->name), 0, false, true});
+		else if (!settings.folders.empty()) entries.push_back({Kind::heading, L"Ungrouped", 0, false, true});
+		for (auto i : groups[g].presets) {
+			const auto& preset = settings.presets[i];
+			item(wide(preset.name), 1000 + int(i), &preset == current, !canApply() || !unavailable(preset, hardware).empty());
+		}
+	}
+	if (settings.presets.empty()) item(L"No presets yet", 0, false, true);
+	else if (groups.empty()) item(L"No preset sections shown", 0, false, true);
+	separator();
+	item(L"Automatic switching", C_AUTOMATIC, settings.automatic, locked() || readOnly);
+	if (!pending.empty() && pendingUntil) { item(L"Keep changes", C_KEEP); item(L"Revert changes", C_REVERT); }
+	if (recoveryFailed) item(L"Retry recovery", C_RETRY_RECOVERY);
+	if (!error.empty()) { item(L"Error details", C_ERROR_DETAILS); item(L"Dismiss error", C_DISMISS); }
+	separator();
+	std::string offer = previewUpdate;
+	bool updating = false, installing = false;
+	if (updates) { auto state = updates->state(); offer = state.available ? state.available->version : ""; installing = state.phase == UpdatePhase::installing || state.phase == UpdatePhase::relaunching; updating = installing || state.phase == UpdatePhase::checking; }
+	if (!offer.empty()) item(L"Install DisplayMind " + wide(offer) + L"…", C_UPDATE_INSTALL, false, updating);
+	if (updates || !previewUpdate.empty()) item(L"Check for updates…", C_UPDATE_CHECK, false, installing);
+	separator();
+	item(L"Quit", C_QUIT, false, busy);
+	return entries;
+}
 void Window::menu(bool trayMenu, const std::string& folderId) {
 	HMENU menu = CreatePopupMenu();
+	menuHeadings.clear();
+	auto escaped = [](const std::wstring& text) { std::wstring out; for (auto c : text) { if (c == L'&') out += L'&'; out += c; } return out; };
 	if (!folderId.empty()) {
-		AppendMenuW(menu, MF_STRING, C_FOLDER_RENAME, L"Rename folder…");
-		AppendMenuW(menu, MF_STRING, C_FOLDER_REMOVE, L"Remove folder…");
-	} else if (trayMenu) {
-		AppendMenuW(menu, MF_STRING, C_SHOW, L"Open DisplayMind");
-		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		const auto* current = activePreset();
-		for (size_t i = 0; i < settings.presets.size(); ++i) {
-			const auto& preset = settings.presets[i];
-			AppendMenuW(menu, MF_STRING | (!canApply() || !unavailable(preset, hardware).empty() ? MF_GRAYED : 0) | (&preset == current ? MF_CHECKED : 0), 1000+i, wide(preset.name).c_str());
+		auto shown = std::find_if(settings.folders.begin(), settings.folders.end(), [&](const PresetFolder& f) { return f.id == folderId; });
+		if (shown != settings.folders.end()) {
+			AppendMenuW(menu, MF_STRING | (shown->showInMenu ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0), C_FOLDER_TRAY, L"Show in tray menu");
+			AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 		}
-		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		AppendMenuW(menu, MF_STRING | (settings.automatic ? MF_CHECKED : 0) | (locked() || readOnly ? MF_GRAYED : 0), C_AUTOMATIC, L"Automatic switching");
-		if (!pending.empty() && pendingUntil) {
-			AppendMenuW(menu, MF_STRING, C_KEEP, L"Keep changes");
-			AppendMenuW(menu, MF_STRING, C_REVERT, L"Revert changes");
+		AppendMenuW(menu, MF_STRING | (locked() || readOnly ? MF_GRAYED : 0), C_FOLDER_RENAME, L"Rename folder…");
+		AppendMenuW(menu, MF_STRING | (locked() || readOnly ? MF_GRAYED : 0), C_FOLDER_REMOVE, L"Remove folder…");
+	} else if (trayMenu) {
+		for (const auto& entry : trayEntries()) {
+			if (entry.kind == MenuEntry::Kind::separator) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+			else if (entry.kind == MenuEntry::Kind::heading) {
+				menuHeadings.push_back(entry.text);
+				AppendMenuW(menu, MF_OWNERDRAW | MF_DISABLED, 0, reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(menuHeadings.size())));
+			} else AppendMenuW(menu, MF_STRING | (entry.checked ? MF_CHECKED : 0) | (entry.disabled ? MF_GRAYED : 0), entry.id, escaped(entry.text).c_str());
 		}
 	} else {
 		if (auto p = selectedPreset(); p && !readOnly && !locked()) {
@@ -737,7 +861,7 @@ void Window::menu(bool trayMenu, const std::string& folderId) {
 				AppendMenuW(folders, MF_STRING | (p->folder.empty() ? MF_CHECKED : 0), C_MOVE_PRESET, L"Ungrouped");
 				for (size_t i = 0; i < settings.folders.size(); ++i) {
 					const auto& group = settings.folders[i];
-					AppendMenuW(folders, MF_STRING | (p->folder == group.id ? MF_CHECKED : 0), C_MOVE_PRESET+i+1, wide(group.name).c_str());
+					AppendMenuW(folders, MF_STRING | (p->folder == group.id ? MF_CHECKED : 0), C_MOVE_PRESET+i+1, escaped(wide(group.name)).c_str());
 				}
 				AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(folders), L"Move to folder");
 			}
@@ -745,17 +869,16 @@ void Window::menu(bool trayMenu, const std::string& folderId) {
 		}
 		AppendMenuW(menu, MF_STRING, C_SYSTEM_DISPLAY, L"Windows display settings");
 		AppendMenuW(menu, MF_STRING, C_DIAGNOSTICS, L"Save diagnostics…");
-	}
-	if (folderId.empty()) {
 		if (recoveryFailed) AppendMenuW(menu, MF_STRING, C_RETRY_RECOVERY, L"Retry recovery");
 		if (!error.empty()) {
 			AppendMenuW(menu, MF_STRING, C_ERROR_DETAILS, L"Error details");
 			AppendMenuW(menu, MF_STRING, C_DISMISS, L"Dismiss error");
 		}
-		if (trayMenu) {
-			AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-			AppendMenuW(menu, MF_STRING | (busy ? MF_GRAYED : 0), C_QUIT, L"Quit");
-		}
+		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+		if (!offeredVersion.empty()) AppendMenuW(menu, MF_STRING, C_UPDATE_INSTALL, (L"Install DisplayMind " + wide(offeredVersion) + L"…").c_str());
+		AppendMenuW(menu, MF_STRING | (updates ? 0 : MF_GRAYED), C_UPDATE_CHECK, L"Check for updates…");
+		AppendMenuW(menu, MF_STRING | (settings.checkUpdates ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0), C_UPDATE_AUTO, L"Check for updates automatically");
+		AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"DisplayMind " DM_VERSION_WIDE);
 	}
 	POINT point{};
 	GetCursorPos(&point);
@@ -763,16 +886,19 @@ void Window::menu(bool trayMenu, const std::string& folderId) {
 	auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd, nullptr);
 	DestroyMenu(menu);
 	if (choice && folderId.empty()) command(int(choice), MenuCommand);
-	if (choice && !folderId.empty() && !locked() && !readOnly) {
+	if (choice && !folderId.empty()) {
 		auto next = settings;
 		auto group = std::find_if(next.folders.begin(), next.folders.end(), [&](const PresetFolder& f) { return f.id == folderId; });
 		if (group != next.folders.end()) {
-			if (choice == C_FOLDER_RENAME) startNameEdit(NameTarget::folder, group->id, group->name);
-			else if (choice == C_FOLDER_REMOVE && MessageBoxW(hwnd, L"Remove this folder and move its presets to Ungrouped?", L"Remove folder", MB_YESNO | MB_ICONQUESTION) == IDYES) {
-				for (auto& preset : next.presets) if (preset.folder == folderId) preset.folder.clear();
-				next.folders.erase(group);
-				persist(std::move(next));
-				build();
+			if (choice == C_FOLDER_TRAY) { group->showInMenu = !group->showInMenu; persist(std::move(next)); build(); }
+			else if (!locked() && !readOnly) {
+				if (choice == C_FOLDER_RENAME) startNameEdit(NameTarget::folder, group->id, group->name);
+				else if (choice == C_FOLDER_REMOVE && MessageBoxW(hwnd, L"Remove this folder and move its presets to Ungrouped?", L"Remove folder", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+					for (auto& preset : next.presets) if (preset.folder == folderId) preset.folder.clear();
+					next.folders.erase(group);
+					persist(std::move(next));
+					build();
+				}
 			}
 		}
 	}
@@ -902,6 +1028,9 @@ void Window::command(int id, int code) {
 		else if (id==C_SYSTEM_DISPLAY) ShellExecuteW(hwnd,L"open",L"ms-settings:display",nullptr,nullptr,SW_SHOW);
 		else if (id==C_SYSTEM_SOUND) ShellExecuteW(hwnd,L"open",L"ms-settings:sound",nullptr,nullptr,SW_SHOW);
 		else if (id==C_SHOW) show();
+		else if (id==C_UPDATE_CHECK) { if (updates) updates->checkFromMenu(); }
+		else if (id==C_UPDATE_INSTALL || id==C_UPDATE_BUTTON) { if (updates) updates->showAvailable(); }
+		else if (id==C_UPDATE_AUTO && !readOnly) { auto next=settings; next.checkUpdates=!settings.checkUpdates; persist(next); if (updates) updates->setAutomatic(settings.checkUpdates); status=settings.checkUpdates ? "Automatic update checks are on" : "Automatic update checks are off"; }
 		else if (id==C_QUIT && !busy) { quitting=true; DestroyWindow(hwnd); }
 	} catch (const std::exception& e) { fail(e.what()); if (!testMode) MessageBoxW(hwnd,wide(e.what()).c_str(),L"DisplayMind",MB_OK | MB_ICONWARNING); }
 }
@@ -953,6 +1082,11 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 				DEV_BROADCAST_DEVICEINTERFACE_W filter{}; filter.dbcc_size=sizeof(filter); filter.dbcc_devicetype=DBT_DEVTYP_DEVICEINTERFACE; self->deviceNotify=RegisterDeviceNotificationW(w,&filter,DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
 				try { self->audioWatcher=std::make_unique<AudioWatcher>(w,WM_HARDWARE); } catch (const std::exception& e) { self->status = e.what(); }
 				SetTimer(w,ID_FALLBACK,60000,nullptr);
+				self->updates=std::make_unique<UpdateController>(self->instance,w,self->folder,self->dark,self->forceTheme,WM_UPDATE,UpdateController::Hooks{
+					[self](const std::wstring& title,const std::wstring& message) { self->notify(title,message); },
+					[self] { self->quitting=true; DestroyWindow(self->hwnd); }});
+				self->updates->setAutomatic(self->settings.checkUpdates);
+				SetTimer(w,ID_UPDATE_LAUNCH,5000,nullptr);
 				try {
 					if (auto pending = self->recovery.inFlight()) {
 						self->recovery.watch(false, executable(), false);
@@ -999,7 +1133,8 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 			return reinterpret_cast<LRESULT>(sidebar ? self->sideBrush : field ? self->cardBrush : self->bgBrush);
 		}
 		case WM_DRAWITEM: {
-			auto item=reinterpret_cast<DRAWITEMSTRUCT*>(b); Graphics g(item->hDC); g.SetSmoothingMode(SmoothingModeAntiAlias); auto c=self->colors(); RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left-1),float(item->rcItem.bottom-item->rcItem.top-1));
+			auto item=reinterpret_cast<DRAWITEMSTRUCT*>(b);
+			if (item->CtlType==ODT_MENU) { drawMenuItem(w,item,self->menuHeadings); return TRUE; } Graphics g(item->hDC); g.SetSmoothingMode(SmoothingModeAntiAlias); auto c=self->colors(); RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left-1),float(item->rcItem.bottom-item->rcItem.top-1));
 			if (item->CtlType==ODT_COMBOBOX) {
 				SolidBrush brush(color((item->itemState & ODS_SELECTED) ? c.selection : c.card)); g.FillRectangle(&brush,r);
 				std::wstring text;
@@ -1012,7 +1147,9 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 				if (row.heading) {
 					auto f = std::find_if(self->settings.folders.begin(), self->settings.folders.end(), [&](const PresetFolder& a) { return a.id == row.id; });
 					auto name = f == self->settings.folders.end() ? L"Ungrouped" : (f->collapsed ? L"▸  " : L"▾  ") + wide(f->name);
-					drawText(g, name, RectF(r.X+6*self->dpi,r.Y+5*self->dpi,r.Width-12*self->dpi,23*self->dpi), 13*self->dpi, c.text, true);
+					bool hidden = f != self->settings.folders.end() && !f->showInMenu;
+					drawText(g, name, RectF(r.X+6*self->dpi,r.Y+5*self->dpi,r.Width-(hidden ? 82 : 12)*self->dpi,23*self->dpi), 13*self->dpi, c.text, true);
+					if (hidden) drawText(g, L"Not in tray", RectF(r.X+r.Width-76*self->dpi,r.Y+8*self->dpi,72*self->dpi,20*self->dpi), 11*self->dpi, c.secondary);
 					return TRUE;
 				}
 				auto p = std::find_if(self->settings.presets.begin(), self->settings.presets.end(), [&](const Preset& a) { return a.id == row.id; });
@@ -1029,6 +1166,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 		}
 		case WM_MEASUREITEM: {
 			auto item = reinterpret_cast<MEASUREITEMSTRUCT*>(b);
+			if (item->CtlType==ODT_MENU) { measureMenuItem(w,item,self->menuHeadings); return TRUE; }
 			bool heading = item->CtlID == C_PRESETS && item->itemID < self->sidebarRows.size() && self->sidebarRows[item->itemID].heading;
 			item->itemHeight = self->px(item->CtlType == ODT_COMBOBOX ? 26 : heading ? 31 : 54);
 			return TRUE;
@@ -1068,9 +1206,17 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 		}
 		case WM_HARDWARE: case WM_DEVICECHANGE: case WM_DISPLAYCHANGE: if (!self->fixture) SetTimer(w,ID_DEBOUNCE,180,nullptr); return TRUE;
 		case WM_POWERBROADCAST: if (!self->fixture && (a==PBT_APMRESUMEAUTOMATIC || a==PBT_APMRESUMESUSPEND)) { self->gate.reset(); SetTimer(w,ID_DEBOUNCE,180,nullptr); } return TRUE;
-		case WM_TIMER: if (a==ID_DEBOUNCE) { KillTimer(w,ID_DEBOUNCE); self->refresh(); } else if (a==ID_FALLBACK) self->refresh(); else if (a==ID_ATTENTION) self->tick(); return 0;
+		case WM_TIMER: if (a==ID_DEBOUNCE) { KillTimer(w,ID_DEBOUNCE); self->refresh(); } else if (a==ID_FALLBACK) self->refresh(); else if (a==ID_ATTENTION) self->tick(); else if (a==ID_UPDATE_LAUNCH) { KillTimer(w,ID_UPDATE_LAUNCH); if (self->updates) { self->updates->start(); SetTimer(w,ID_UPDATE_DAILY,24*60*60*1000,nullptr); } } else if (a==ID_UPDATE_DAILY) { if (self->updates) self->updates->tick(); } return 0;
 		case WM_WORK: self->finish(reinterpret_cast<WorkResult*>(b)); return 0;
-		case WM_SETTINGCHANGE: if (!self->forceTheme) { self->dark=systemDark(); self->build(); } return 0;
+		case WM_SETTINGCHANGE: if (!self->forceTheme) { self->dark=systemDark(); if (self->updates) self->updates->setDark(self->dark); self->build(); } return 0;
+		case WM_UPDATE: {
+			if (!self->updates) return 0;
+			self->updates->changed();
+			auto offered = self->updates->state().available;
+			std::string version = offered ? offered->version : "";
+			if (version != self->offeredVersion) { self->offeredVersion = version; if (!self->rebuilding && self->hwnd) self->build(); }
+			return 0;
+		}
 		case WM_TRAY: if (b==WM_LBUTTONUP || b==WM_LBUTTONDBLCLK) self->show(); else if (b==WM_RBUTTONUP) self->menu(true); return 0;
 		case WM_CLOSE: if (self->fixture) DestroyWindow(w); else ShowWindow(w,self->trayReady ? SW_HIDE : SW_MINIMIZE); return 0;
 		case WM_DESTROY: self->quitting=true; if (!self->fixture) Shell_NotifyIconW(NIM_DELETE,&self->tray); PostQuitMessage(0); return 0;
@@ -1095,6 +1241,8 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 		return runWatchdog(folder, has(L"--fixture"));
 	}
 	bool preview=has(L"--preview") || has(L"--render-preview") || has(L"--ui-self-test"); fs::path folder=value(L"--data-dir"); if (folder.empty()) folder=preview ? fs::temp_directory_path()/L"DisplayMind-fixture-preview"/wide(newId()) : dataFolder();
+	if (has(L"--install-update")) { auto file=value(L"--install-update"); if (file.empty()) throw std::runtime_error("Pass a JSON output path to --install-update"); return runInstallUpdate(folder,file); }
+	if (has(L"--update-dialog") && has(L"--render-preview")) { renderUpdatePreview(instance,narrow(value(L"--update-dialog")),has(L"--dark") || (!has(L"--light") && systemDark()),value(L"--render-preview")); return 0; }
 	if (has(L"--diagnostics")) { WindowsBackend backend; auto file=value(L"--diagnostics"); if (file.empty()) throw std::runtime_error("Pass a JSON output path to --diagnostics"); atomicWrite(file,diagnostics(backend).dump()+"\n"); return 0; }
 	const auto lockName = recoveryLockName(folder);
 	const auto windowClass = preview ? std::wstring(L"DisplayMind.Preview") : L"DisplayMind.Window." + lockName.substr(lockName.rfind(L'.') + 1);
@@ -1130,6 +1278,16 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 		app.settings.presets[0].folder = "fixture:work";
 		app.settings.presets[1].folder = "fixture:travel";
 		app.filterOpen = has(L"--filter");
+	}
+	if (has(L"--tray-menu") && has(L"--render-preview")) {
+		if (!has(L"--flat")) {
+			auto& s=app.settings; auto extra=s.presets[0]; extra.id="fixture:meeting"; extra.name="Meeting room"; extra.displays.resize(1); s.presets.push_back(extra);
+			s.folders={{"fixture:work","Work",false,true},{"fixture:travel","Travel",false,!has(L"--hide-folder")}};
+			s.presets[0].folder="fixture:work"; s.presets[1].folder="fixture:work"; s.presets[2].folder="fixture:travel";
+		}
+		if (has(L"--update")) app.previewUpdate="1.10.0";
+		if (has(L"--pending")) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }
+		renderTrayMenuPreview(app.trayEntries(),app.dark,value(L"--render-preview")); return 0;
 	}
 	if (has(L"--unavailable") && preview && !app.hardware.displays.empty()) { app.hardware.displays.pop_back(); }
 	if (has(L"--pending") && preview) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }
@@ -1185,6 +1343,7 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 				if (msg.wParam == 'S' && (GetKeyState(VK_CONTROL)&0x8000)) { app.command(C_SAVE, 0); continue; }
 			}
 		}
+		if (app.updates && app.updates->translate(&msg)) continue;
 		if (!IsDialogMessageW(window, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
 	}
 	if (singleton) ReleaseMutex(singleton.get());

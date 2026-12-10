@@ -1,4 +1,6 @@
 #include "../src/recovery.hpp"
+#include "../src/update.hpp"
+#include <condition_variable>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -253,6 +255,7 @@ static void storageTests(Tests& t) {
 	t.test("storage duplicate preset rejected on read",[]{ auto dir=temp(); auto s=demoSettings(); s.presets.push_back(s.presets[0]); atomicWrite(dir/L"settings.json",encode(s).dump()); rejects([&]{ loadSettings(dir); }); });
 	t.test("command quoting handles spaces quotes trailing slash",[]{ auto input=L"C:\\folder with space\\\"quoted\"\\"; auto command=quoteArg(L"test.exe")+L" "+quoteArg(input); int argc=0; auto argv=CommandLineToArgvW(command.c_str(),&argc); expect(argc==2 && std::wstring(argv[1])==input); LocalFree(argv); });
 }
+#include "update_tests.inl"
 static void recoveryTests(Tests& t) {
 	t.test("recovery journal round trip",[]{ auto j=journal(); j.stopped={{"TV","fixture:tv"}}; auto copy=decodeJournal(Json::parse(encode(j).dump())); expect(encode(copy)==encode(j)); });
 	t.test("recovery fixture refuses real identities",[]{ auto j=journal(); j.previous[0].id="real:device"; rejects([&]{ decodeJournal(encode(j)); }); });
@@ -328,7 +331,7 @@ int wmain(int argc,wchar_t** argv) {
 	CoInitializeEx(nullptr,COINIT_MULTITHREADED);
 	if (argc>2 && std::wstring(argv[1])==L"--watchdog") { int result=runWatchdog(argv[2],argc>3 && std::wstring(argv[3])==L"--fixture"); CoUninitialize(); return result; }
 	Tests t; fs::path report; for(int i=1;i<argc;++i) { if(std::wstring(argv[i])==L"--filter" && i+1<argc)t.filter=narrow(argv[++i]); else if(std::wstring(argv[i])==L"--report" && i+1<argc)report=argv[++i]; }
-	codecTests(t); layoutTests(t); ruleTests(t); audioTests(t); storageTests(t); recoveryTests(t);
+	codecTests(t); layoutTests(t); ruleTests(t); audioTests(t); storageTests(t); updateTests(t); recoveryTests(t);
 	std::cout<<t.passed<<" passed, "<<t.failed<<" failed\n";
 	if(!report.empty())atomicWrite(report,Json(Json::Object{{"passed",t.passed},{"failed",t.failed},{"results",t.results},{"liveDisplayWrites",0},{"fixtureBackendsOnly",true}}).dump()+"\n");
 	CoUninitialize(); return t.failed ? 1 : 0;

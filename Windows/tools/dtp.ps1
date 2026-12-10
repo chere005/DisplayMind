@@ -3,46 +3,63 @@ param(
 	[switch]$Verified,
 	[switch]$DryRun
 )
+# Windows release lane: verify, package (setup exe + portable ZIP, each with a .sha256), commit, tag windows-v<ver>, push with the
+# configured origin URL (HTTPS or SSH), publish a GitHub release (never "latest": Mac releases own that), then install silently.
+# The repository has no GitHub Actions workflows, so nothing here starts a billable run.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $root
 . (Join-Path $PSScriptRoot 'verification.ps1')
 function Git-Checked {
-	& git -C $repo @args
+	$output = & git -C $repo @args
 	if ($LASTEXITCODE -ne 0) { throw "Git failed: $($args -join ' ')" }
+	return $output
 }
-$branch = (Git-Checked branch --show-current).Trim()
+$branch = (Git-Checked branch --show-current | Out-String).Trim()
 if ($branch -ne 'main') { throw "Release requires main, found $branch." }
-$origin = (Git-Checked remote get-url origin).Trim()
-if ($origin -notmatch '^(git@|ssh://)') { throw 'DisplayMind releases require an SSH origin.' }
-$version = (Get-Content -LiteralPath (Join-Path $root 'SOURCE.json') -Raw | ConvertFrom-Json).windowsVersion
-if ($version -notmatch '^\d+\.\d+\.0$') { throw 'Windows version must be X.Y.0.' }
+$origin = (Git-Checked remote get-url origin | Out-String).Trim()
+if (-not $origin) { throw 'No origin remote is configured.' }
+$version = Get-DisplayMindVersion $root
 $tag = "windows-v$version"
+$setupName = "DisplayMind-Setup-$version-x64.exe"
+$zipName = "DisplayMind-Windows-$version-x64.zip"
 $changes = @(Git-Checked status --porcelain --untracked-files=all)
 foreach ($change in $changes) {
 	if ($change -and $change.Substring(3) -notmatch '^(Windows/|README\.md$)') { throw "Unrelated change is preserved; release stopped: $change" }
 }
 if ($DryRun) {
-	@("Verify Windows $version", 'Run preflight and isolated installer checks', 'Package the verified executable and matching source',
-		'Fetch SSH origin and require current main', 'Commit Windows/ and README.md', "Create $tag and push main + tag atomically", "Install to $InstallDirectory preserving settings and recovery")
+	@("Verify Windows $version (tag $tag, origin $origin)", 'Run preflight, installer checks and the updater end-to-end test',
+		"Package $setupName and $zipName, each with a .sha256",
+		'Fetch origin and require current main', 'Commit Windows/ and README.md', "Create $tag and push main + tag atomically",
+		"gh release create $tag --latest=false with $setupName, $zipName and their .sha256 files",
+		"Install silently with $setupName /S (settings and recovery preserved) to $InstallDirectory")
 	return
 }
 if (-not $Verified) { & (Join-Path $PSScriptRoot 'preflight.ps1') }
 $report = Get-Content -LiteralPath (Join-Path $root 'artifacts\verification.json') -Raw | ConvertFrom-Json
 if ($report.version -ne $version -or $report.sourceSha256 -ne (Get-DisplayMindSourceHash $root)) { throw 'Current sources/version have not passed preflight.' }
-& (Join-Path $PSScriptRoot 'test-install.ps1') | Set-Content -LiteralPath (Join-Path $root 'artifacts\install-tests.json') -Encoding utf8NoBOM
-& (Join-Path $PSScriptRoot 'package.ps1')
-Git-Checked fetch --tags origin
+& (Join-Path $PSScriptRoot 'package.ps1') | Out-Null
+$installJson = & (Join-Path $PSScriptRoot 'test-install.ps1') | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Installer checks failed.`n$installJson" }
+Write-Utf8File (Join-Path $root 'artifacts\install-tests.json') $installJson
+$updateJson = & (Join-Path $PSScriptRoot 'test-update.ps1') | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Updater checks failed.`n$updateJson" }
+Write-Utf8File (Join-Path $root 'artifacts\update-tests.json') $updateJson
+$assets = @($setupName, "$setupName.sha256", $zipName, "$zipName.sha256") | ForEach-Object { Join-Path $root "dist\$_" }
+foreach ($asset in $assets) { if (-not (Test-Path -LiteralPath $asset)) { throw "Missing release asset $asset" } }
+Git-Checked fetch --tags origin | Out-Null
 & git -C $repo merge-base --is-ancestor origin/main HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Remote main has newer work. Integrate it and rerun preflight before release.' }
-Git-Checked add -- Windows README.md
+Git-Checked add -- Windows README.md | Out-Null
 & git -C $repo diff --cached --quiet
-if ($LASTEXITCODE -eq 1) { Git-Checked commit -m "DisplayMind Windows ${version}: Mac parity and verified installation" }
+if ($LASTEXITCODE -eq 1) { Git-Checked commit -m "DisplayMind Windows ${version}: Mac parity, installer and updater" | Out-Null }
 elseif ($LASTEXITCODE -ne 0) { throw 'Could not inspect staged changes.' }
 $existing = & git -C $repo rev-parse --verify --quiet "refs/tags/$tag^{commit}"
 if ($LASTEXITCODE -eq 0) {
-	if ($existing -ne (Git-Checked rev-parse HEAD)) { throw "$tag already names a different commit." }
-} else { Git-Checked tag -a $tag -m "DisplayMind Windows $version" }
-Git-Checked push --atomic origin main $tag
-& (Join-Path $PSScriptRoot 'install.ps1') -InstallDirectory $InstallDirectory -Launch
+	if ($existing -ne (Git-Checked rev-parse HEAD | Out-String).Trim()) { throw "$tag already names a different commit." }
+} else { Git-Checked tag -a $tag -m "DisplayMind Windows $version" | Out-Null }
+Git-Checked push --atomic origin main $tag | Out-Null
+& gh release create $tag --repo chere005/DisplayMind --title "DisplayMind for Windows $version" --notes "DisplayMind for Windows ${version}: Mac 1.9 parity (preset folders in the tray menu, Show in tray menu), per-user installer and in-app updater. Download $setupName; verify with its .sha256." --latest=false @assets
+if ($LASTEXITCODE -ne 0) { throw "gh release create failed. The tag is pushed; rerun after fixing gh to publish the release assets." }
+& (Join-Path $PSScriptRoot 'install.ps1') -InstallDirectory $InstallDirectory -Launch | Out-Null
 Write-Output "Released $tag and installed Windows $version."

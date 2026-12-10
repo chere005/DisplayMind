@@ -1,16 +1,22 @@
 # DisplayMind for Windows
 
-A native C++20/Win32 implementation of DisplayMind's display presets and connection-based layouts. The Mac source remains alongside it as the behavioral reference. Windows has its own OS adapters and settings; it does not run the Mac code.
+Easily switch between different display configurations. A native C++20/Win32 implementation of DisplayMind's display presets and connection-based layouts (version 1.9.0, matching macOS 1.9.0). The Mac source remains alongside it as the behavioral reference. Windows has its own OS adapters and settings; it does not run the Mac code.
+
+## Install
+
+Run **DisplayMind-Setup-1.9.0-x64.exe**. It installs for your account only (no administrator rights) into `%LOCALAPPDATA%\Programs\DisplayMind`, adds a Start menu shortcut and a Settings > Apps entry (with Uninstall), and can open DisplayMind when it finishes. Installing over an older version (including 0.3.0) replaces the program in place and never touches `%LOCALAPPDATA%\DisplayMind` (presets, rules, settings, recovery files) or the **Open at login** registration. A running DisplayMind is closed and reopened. Setup stops without changing anything while a display change is waiting for Keep/Revert or recovery is running, and puts the previous files back if any step fails.
+
+Switches: `/S` silent, `/LAUNCH` open the app afterwards, `/UNINSTALL` (used by `Uninstall.exe`) with `/DELETEDATA` to also delete presets and settings (kept by default). Exit codes: 0 done, 1 failed, 2 blocked by an active apply or recovery, 3 DisplayMind would not quit. Silent runs log to `%TEMP%\DisplayMind-Setup.log`. The portable ZIP (`DisplayMind-Windows-1.9.0-x64.zip`) is still published: extract it and open **DisplayMind.exe**; a portable copy does not self-update. Every download has a `.sha256` next to it. `LICENSE` and `THIRD-PARTY-NOTICES.txt` ship in both.
 
 ## Run
 
-Extract the portable ZIP and open **DisplayMind.exe**. The x64 executable uses Windows system libraries and includes the C++ runtime; it needs no Electron, browser engine, .NET runtime or administrator installation. Windows 10 and Windows 11 are the intended platforms. This development build is unsigned.
+Open **DisplayMind.exe**. The x64 executable uses Windows system libraries and includes the C++ runtime; it needs no Electron, browser engine, .NET runtime or administrator installation. Windows 10 and Windows 11 are the intended platforms. This development build is unsigned.
 
 Choose **Capture current layout**, name the preset, and save. In **Edit preset**, select a display in the diagram or the native display picker. Drag an extended display to move it, enter exact coordinates, use **Place beside**, or **Make main**. Choose its rotation, driver-reported resolution/refresh rate, or mirror source. Mirrored displays follow their source. Displays captured as disabled stay disabled; the editor does not offer disabling all screens.
 
 Releasing a dragged display snaps it to the nearest available edge. The editor explains overlapping or separated arrangements before saving, because Windows would otherwise move them. Unsaved preset names, sound selections, positions, and rule conditions survive a dock change while their monitor paths follow the reconnected hardware.
 
-**Apply preset** verifies the result, retries up to three times, then offers **Keep** and **Revert** for ten seconds. Verified layouts stay when the countdown ends. Closing the window leaves the tray app running. The tray menu switches presets, pauses automatic switching, shows errors and quits. Opening DisplayMind again restores its existing window.
+**Apply preset** verifies the result, retries up to three times, then offers **Keep** and **Revert** for ten seconds. Verified layouts stay when the countdown ends. Closing the window leaves the tray app running. The tray menu lists presets under their folder names (a bold lavender heading per folder, separators between groups; **Ungrouped** appears only when folders exist), pauses automatic switching, shows errors, offers **Check for updates** and quits. Right-click a folder and toggle **Show in tray menu** to hide it from the tray menu; the choice is saved in `settings.json` and the sidebar marks hidden folders **Not in tray**. (macOS calls this "Show in menu bar".) Opening DisplayMind again restores its existing window.
 
 Choose **Includes displays** to filter by one or more monitors. Select **All selected** or **Any selected** to change how those checks combine. Each preset shows a thumbnail of its saved arrangement. Use **New folder** and the preset menu's **Move to folder** to organize your layouts. Click a folder to collapse it, or right-click it to rename or remove it. Removing a folder moves its presets to **Ungrouped**. Double-click a preset or press F2 to rename it in place.
 
@@ -38,11 +44,19 @@ Automatic connection targets the English Windows **Cast/Connect** shell interfac
 
 AirPlay-only receivers are not implemented by this Windows build: Windows' Miracast sender does not provide Apple's AirPlay protocol. Sidecar and audio-only casting are outside the original screen-streaming feature too. No third-party sender or driver is bundled.
 
+## Updates
+
+DisplayMind checks quietly at launch and then daily, and **Check for updates** (tray menu, the ••• menu, or the footer button) checks now. The feed is the GitHub releases list of `chere005/DisplayMind`; only the newest `windows-v<x.y.z>` release newer than the running version is offered (never `v*` Mac tags, drafts or prereleases). A native dialog shows the version and notes, download progress and the result, with **Download in browser** as a fallback. GitHub 403/429 answers back off until the reset time. The updater downloads `DisplayMind-Setup-<ver>-x64.exe` and its `.sha256` over HTTPS (WinHTTP), checks the hash and the setup's version resource, refuses while an apply or recovery is pending, then runs the setup with `/S /UPDATE /RELAUNCH` and quits. Only a copy installed by the setup updates itself. **Check for updates automatically** in the ••• menu turns the launch/daily checks off (`checkForUpdates` in `settings.json`; manual checks still work).
+
+Windows binaries are not code-signed. The trust anchor is TLS to GitHub plus the published SHA-256, which catches corrupt or mismatched downloads but not a compromised release.
+
+Testing hooks: `DISPLAYMIND_UPDATE_FEED=http://127.0.0.1:<port>` (loopback only; `<root>/releases`, `<root>/download/<tag>/<name>`) and the headless `DisplayMind.exe --install-update <result.json> --data-dir <dir>`; `tools/test-update.ps1` drives them against a local fixture server.
+
 ## Recovery and local data
 
-Data lives in `%LOCALAPPDATA%\DisplayMind`. **Open data folder** reveals the settings and recovery files. Presets, USB identities, display paths, receiver names and audio endpoint IDs stay local. There are no accounts, telemetry or network services.
+Data lives in `%LOCALAPPDATA%\DisplayMind`. **Open data folder** reveals the settings and recovery files. Presets, USB identities, display paths, receiver names and audio endpoint IDs stay local. There are no accounts or telemetry; the only network use is the update check described under Updates.
 
-Settings are strict, versioned JSON and are written through an atomic replacement. Corrupt, duplicate or newer settings are preserved and editing is blocked instead of silently resetting the file. Mac display UUIDs and audio UIDs cannot be applied on Windows, so Mac settings are deliberately rejected.
+Settings are strict, versioned JSON (schema 2; schema 1 files from 0.3.0 migrate on first save, keeping a one-time copy as `settings.schema1.json`) and are written through an atomic replacement. Corrupt, duplicate or newer settings are preserved and editing is blocked instead of silently resetting the file. Mac display UUIDs and audio UIDs cannot be applied on Windows, so Mac settings are deliberately rejected.
 
 Before any layout mutation the app records the previous configuration and starts an independent process. It waits for that process to acknowledge readiness. An interrupted/incomplete application is restored even if the GUI exits or hangs. A verified application stays if the GUI exits. Explicit Revert restores the previous display/audio configuration and known wireless sessions. A failed rollback keeps its `restoring-*.json` snapshot; **Retry recovery** in the preset/tray menu retries it and retains the failure history.
 
@@ -50,19 +64,21 @@ Before any layout mutation the app records the previous configuration and starts
 
 ## Build and checks
 
-Install Visual Studio 2022 Build Tools with the **Desktop development with C++** workload and a Windows 10/11 SDK. Use PowerShell 7 for the scripts. No NuGet packages or downloads are needed to compile.
+Install Visual Studio 2022 Build Tools with the **Desktop development with C++** workload and a Windows 10/11 SDK. The scripts run under Windows PowerShell 5.1 (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1`) and PowerShell 7. No NuGet packages or downloads are needed to compile.
 
 ```powershell
 .\tools\build.ps1 -Tests
 .\tools\preflight.ps1
 .\tools\package.ps1
+.\tools\test-install.ps1   # installer, upgrade, guards, uninstall (redirected into %TEMP%)
+.\tools\test-update.ps1    # updater against a loopback fixture feed
 ```
 
-To update an existing installation after preflight, run `tools/install.ps1 -InstallDirectory C:\path\to\DisplayMind -Launch`. It preserves previous app files, verifies the installed executable, and leaves the data folder intact. An active apply or recovery blocks the update. `tools/test-install.ps1` verifies preservation and recovery guards in temporary folders. The existing shortcut remains valid when updating in place.
+`tools/install.ps1` runs the packaged setup silently for the current user after preflight. `tools/test-install.ps1` runs the setup with a test-only `/TESTROOT=<folder in %TEMP%>` redirect, so the install, data and Start menu folders and the uninstall/Run registry keys (under `HKCU\Software\DisplayMind-Test`) stay away from the real ones.
 
-The Windows release lane is `tools/dtp.ps1 -InstallDirectory C:\path\to\DisplayMind`. It runs preflight, installer checks and packaging, commits only Windows changes, creates a `windows-vX.Y.0` tag and atomically pushes through an SSH origin before installing. `-DryRun` prints the planned actions. Windows tags and versions are independent of macOS tags.
+The Windows release lane is `tools/dtp.ps1` (`-DryRun` prints the plan). It runs preflight, installer and updater checks and packaging, commits only Windows changes, creates the `windows-vX.Y.Z` tag, pushes main and the tag atomically through whatever origin URL is configured (HTTPS works), creates the GitHub release with `--latest=false` carrying the setup exe, the ZIP and both `.sha256` files, then installs silently. There are no GitHub Actions workflows, so it starts no billable runs. Windows tags and versions are independent of macOS tags.
 
-The build produces `dist\DisplayMind.exe`. Preflight writes reports and light and dark previews under `artifacts`. Packaging verifies the tested executable's hash and creates `dist\DisplayMind-Windows-0.3.0-x64.zip`, with the runnable app and its Windows source. The checked-in ICO contains the original Mac icon's PNG representations. `node tools/make-icon.cjs` regenerates it without image dependencies when run in the full repository.
+The build produces `dist\DisplayMind.exe`. Preflight writes reports and light and dark previews under `artifacts`. Packaging verifies the tested executable's hash and builds `dist\DisplayMind-Setup-1.9.0-x64.exe` (payload embedded as resources, built with MSBuild only) and `dist\DisplayMind-Windows-1.9.0-x64.zip` (app, license, notices and Windows source), each with a `.sha256`. The checked-in ICO contains the original Mac icon's PNG representations. `node tools/make-icon.cjs` regenerates it without image dependencies when run in the full repository.
 
 Fixture-based coverage includes configuration validation, strict JSON and atomic persistence, display-source assignment/mirroring, connection priority/settling, Bluetooth policy, retries and failed verification, exact wireless identities, independent-process recovery, and native UI controls through Apply/Keep/Revert. Preview and UI-test modes cannot reach the live backend.
 
@@ -77,7 +93,7 @@ Useful commands:
 .\dist\DisplayMind.exe --diagnostics C:\temp\hardware.json
 ```
 
-Additional preview states: `--rules`, `--rule-editor`, `--editor --sound`, `--editor --wireless`, `--empty`, `--pending`, `--unavailable`, `--long`, and `--many`. Previews use synthetic data in a separate temporary directory. `--data-dir <folder>` selects a data folder explicitly.
+Additional preview states: `--rules`, `--rule-editor`, `--editor --sound`, `--editor --wireless`, `--empty`, `--pending`, `--unavailable`, `--long`, `--many`, `--folders`, `--tray-menu [--update] [--pending] [--flat] [--hide-folder]` (a simulation of the tray menu from the same entry model) and `--update-dialog <state>`. The setup renders its pages with `DisplayMind-Setup.exe --preview <welcome|upgrade|installing|done|error|busy|uninstall|uninstalling|removed> [--dark] --render <png>`. Previews use synthetic data in a separate temporary directory. `--data-dir <folder>` selects a data folder explicitly.
 
 ## Implementation and source
 
@@ -93,6 +109,6 @@ Additional preview states: `--rules`, `--rule-editor`, `--editor --sound`, `--ed
 | Native interface | Win32 controls, GDI+, per-monitor DPI awareness and Shell_NotifyIcon |
 | Recovery and storage | Separate native process, named mutexes, flushed atomic JSON files |
 
-The original Windows port used the macOS 0.11.0 source archive. The 0.3.0 Windows build also follows the macOS 1.0.0 preset organization and monitor recognition behavior. `SOURCE.json` records provenance. Both versions retain the repository's MIT license.
+The original Windows port used the macOS 0.11.0 source archive. Windows 1.9.0 follows macOS 1.9.0: preset folders in the tray menu with a per-folder visibility switch, contrast-aware lavender headings, bundled license and notices, the new description and the in-app updater. Not ported: the macOS AirPlay fixes (Windows uses Miracast), the dmg/notarization pipeline and the Developer ID team check (replaced by the SHA-256 check above), and forced dark native menus (the OS tray menu keeps the system look; the heading colour adapts to its background). `SOURCE.json` records provenance. Both versions retain the repository's MIT license.
 
 Microsoft references: [SetDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setdisplayconfig), [QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig), [CoreAudio endpoint notifications](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immnotificationclient), and [Miracast support](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/wireless-displays--miracast-).

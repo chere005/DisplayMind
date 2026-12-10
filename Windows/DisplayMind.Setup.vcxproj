@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+	<ItemGroup Label="ProjectConfigurations">
+		<ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+	</ItemGroup>
+	<PropertyGroup Label="Globals"><ProjectGuid>{7A1C5E0B-3D52-4E8A-9F46-2B8C5D1E6A73}</ProjectGuid><Keyword>Win32Proj</Keyword><RootNamespace>DisplayMindSetup</RootNamespace><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+	<Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+	<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v143</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
+	<Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+	<PropertyGroup><OutDir>$(MSBuildProjectDirectory)\dist\</OutDir><IntDir>$(MSBuildProjectDirectory)\build\Setup\</IntDir><TargetName>DisplayMind-Setup</TargetName></PropertyGroup>
+	<!-- A fixture build for the updater end-to-end test overrides the version: /p:DmVersion=1.9.1 -->
+	<PropertyGroup Condition="'$(DmVersion)'!=''"><VersionDefines>DM_MAJOR=$(DmVersion.Split('.')[0]);DM_MINOR=$(DmVersion.Split('.')[1]);DM_PATCH=$(DmVersion.Split('.')[2]);</VersionDefines></PropertyGroup>
+	<ItemDefinitionGroup>
+		<ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><LanguageStandard>stdcpp20</LanguageStandard><ConformanceMode>true</ConformanceMode><AdditionalOptions>/utf-8 /permissive- %(AdditionalOptions)</AdditionalOptions><PreprocessorDefinitions>$(VersionDefines)UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions><RuntimeLibrary>MultiThreaded</RuntimeLibrary><Optimization>MaxSpeed</Optimization></ClCompile>
+		<ResourceCompile><PreprocessorDefinitions>$(VersionDefines)%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
+		<Link><SubSystem>Windows</SubSystem><AdditionalDependencies>user32.lib;gdi32.lib;uxtheme.lib;dwmapi.lib;gdiplus.lib;ole32.lib;uuid.lib;shell32.lib;advapi32.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies><GenerateDebugInformation>false</GenerateDebugInformation></Link>
+		<Manifest><AdditionalManifestFiles>setup.manifest</AdditionalManifestFiles></Manifest>
+	</ItemDefinitionGroup>
+	<ItemGroup><ClCompile Include="src\setup.cpp" /></ItemGroup>
+	<ItemGroup><ResourceCompile Include="setup.rc" /></ItemGroup>
+	<Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
