@@ -2,10 +2,10 @@
 // One place for the Windows version. app.rc, setup.rc, the application and the installer all read it.
 // A fixture build may override the three numbers with /p:DmVersion=major.minor.patch (see tools/build.ps1).
 #ifndef DM_MAJOR
-#define DM_MAJOR 1
+#define DM_MAJOR 2
 #endif
 #ifndef DM_MINOR
-#define DM_MINOR 10
+#define DM_MINOR 0
 #endif
 #ifndef DM_PATCH
 #define DM_PATCH 0

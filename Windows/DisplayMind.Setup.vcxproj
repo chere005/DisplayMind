@@ -8,7 +8,7 @@
 	<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v143</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
 	<Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 	<PropertyGroup><OutDir>$(MSBuildProjectDirectory)\dist\</OutDir><IntDir>$(MSBuildProjectDirectory)\build\Setup\</IntDir><TargetName>DisplayMind-Setup</TargetName></PropertyGroup>
-	<!-- A fixture build for the updater end-to-end test overrides the version: /p:DmVersion=1.9.1 -->
+	<!-- A fixture build for the updater end-to-end test overrides the version with /p:DmVersion -->
 	<PropertyGroup Condition="'$(DmVersion)'!=''"><VersionDefines>DM_MAJOR=$(DmVersion.Split('.')[0]);DM_MINOR=$(DmVersion.Split('.')[1]);DM_PATCH=$(DmVersion.Split('.')[2]);</VersionDefines></PropertyGroup>
 	<ItemDefinitionGroup>
 		<ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><LanguageStandard>stdcpp20</LanguageStandard><ConformanceMode>true</ConformanceMode><AdditionalOptions>/utf-8 /permissive- %(AdditionalOptions)</AdditionalOptions><PreprocessorDefinitions>$(VersionDefines)UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions><RuntimeLibrary>MultiThreaded</RuntimeLibrary><Optimization>MaxSpeed</Optimization></ClCompile>
