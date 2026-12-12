@@ -21,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -29,7 +30,7 @@ using namespace dm::kit;
 namespace {
 constexpr int kOk = 0, kFailed = 1, kBlocked = 2, kBusy = 3;
 constexpr UINT WM_STEP = WM_APP + 1, WM_FINISHED = WM_APP + 2;
-constexpr int ID_SECONDARY = 901, ID_PRIMARY = 902, ID_CHECK = 903;
+constexpr int ID_SECONDARY = 901, ID_PRIMARY = 902, ID_CHECK = 903, ID_LICENSE = 904;
 constexpr UINT_PTR ID_ANIMATE = 1;
 
 struct Options {
@@ -109,6 +110,19 @@ Resource resource(const wchar_t* name) {
 	auto loaded = LoadResource(nullptr, found); auto size = SizeofResource(nullptr, found);
 	if (!loaded || !size) throw problem(L"This setup program is incomplete.");
 	return {LockResource(loaded), size};
+}
+// Use the same embedded files that setup writes to disk. A multiline EDIT needs CRLF.
+std::wstring licenseText() {
+	std::string text;
+	for (auto name : {L"PAYLOAD_LICENSE", L"PAYLOAD_NOTICES"}) {
+		auto file = resource(name);
+		if (!text.empty()) text += "\r\n\r\n";
+		for (char c : std::string_view(static_cast<const char*>(file.data), file.size)) {
+			if (c == '\n' && (text.empty() || text.back() != '\r')) text += '\r';
+			text += c;
+		}
+	}
+	return fromUtf8(text);
 }
 void writeFile(const fs::path& path, const void* data, DWORD size) {
 	HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -336,7 +350,7 @@ struct View { std::wstring title, message, check, secondary, primary; bool check
 
 class Wizard {
 public:
-	HWND hwnd = nullptr, secondary = nullptr, primary = nullptr, check = nullptr;
+	HWND hwnd = nullptr, secondary = nullptr, primary = nullptr, check = nullptr, license = nullptr;
 	HINSTANCE instance;
 	Options options; Environment env;
 	PageId page = PageId::welcome;
@@ -356,6 +370,13 @@ public:
 		secondary = button(ID_SECONDARY); primary = button(ID_PRIMARY);
 		check = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(INT_PTR(ID_CHECK)), instance, nullptr);
 		SetWindowTheme(check, L"", L"");
+		if (!options.uninstall) {
+			auto text = licenseText();
+			license = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_TABSTOP | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+				0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(INT_PTR(ID_LICENSE)), instance, nullptr);
+			if (!license || !SetWindowTextW(license, text.c_str()) || GetWindowTextLengthW(license) != int(text.size()))
+				throw problem(L"Setup could not display the license and notices.");
+		}
 		theme();
 	}
 	Wizard(const Wizard&) = delete; Wizard& operator=(const Wizard&) = delete;
@@ -366,6 +387,11 @@ public:
 		if (background) DeleteObject(background); background = CreateSolidBrush(palette(dark).bg);
 		if (font) DeleteObject(font); font = CreateFontW(-px(13.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 		SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+		if (license) {
+			SendMessageW(license, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+			SendMessageW(license, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(px(8), px(8)));
+			SetWindowTheme(license, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+		}
 	}
 	void detect() {
 		installedVersion = fs::exists(env.app()) ? fileVersion(env.app()) : L"";
@@ -403,6 +429,15 @@ public:
 		float th = measureText(g, view.title, textWidth * dpi, 17 * dpi, true) / dpi, mh = measureText(g, view.message, textWidth * dpi, 13.5f * dpi) / dpi;
 		titleRect = RectF(text, y, textWidth, th + 2); y += th + 8;
 		messageRect = RectF(text, y, textWidth, mh + 2); y += mh + 12;
+		if (license) {
+			bool showLicense = page == PageId::welcome || page == PageId::upgrade;
+			ShowWindow(license, showLicense ? SW_SHOW : SW_HIDE);
+			if (showLicense) {
+				y = std::max(y, pad + 68);
+				SetWindowPos(license, nullptr, px(pad), px(y), px(width - 2 * pad), px(175), SWP_NOZORDER);
+				y += 187;
+			}
+		}
 		bool hasCheck = !view.check.empty();
 		ShowWindow(check, hasCheck ? SW_SHOW : SW_HIDE);
 		if (hasCheck) { SetWindowPos(check, nullptr, px(text), px(y), px(textWidth), px(26), SWP_NOZORDER); y += 34; }
@@ -532,7 +567,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			wizard.outcome.message = id == PageId::busy ? L"A display change is waiting to be kept or reverted. Keep or revert it, then install the update." : L"The installed DisplayMind failed its self-check.\n\nThe previous DisplayMind, if any, was put back.";
 			wizard.animation = 1.2f; wizard.go(id);
 			SetWindowPos(wizard.hwnd, nullptr, -30000, -30000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-			KillTimer(wizard.hwnd, ID_ANIMATE); UpdateWindow(wizard.hwnd); for (HWND c : {wizard.secondary, wizard.primary, wizard.check}) UpdateWindow(c);
+			KillTimer(wizard.hwnd, ID_ANIMATE); UpdateWindow(wizard.hwnd); for (HWND c : {wizard.secondary, wizard.primary, wizard.check, wizard.license}) if (c) UpdateWindow(c);
+			if (id == PageId::welcome || id == PageId::upgrade) {
+				if (!IsWindowVisible(wizard.license) || GetWindowTextLengthW(wizard.license) != int(licenseText().size()))
+					throw problem(L"Setup preview is missing the license or notices.");
+			}
 			savePng(wizard.hwnd, options.renderTo); result = kOk;
 		} else if (options.silent) {
 			logLine(env, std::wstring(options.uninstall ? L"Uninstall " : L"Install ") + kVersion);

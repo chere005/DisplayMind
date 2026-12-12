@@ -73,6 +73,8 @@ if [ "$BUILD" = 1 ]; then
   fi
   mkdir "$WORK/image"
   ditto "$APP" "$WORK/image/DisplayMind.app"
+  # Keep the license visible beside the app. Existing updaters mount this same image unattended.
+  cp LICENSE "$WORK/image/LICENSE.txt"
   ln -s /Applications "$WORK/image/Applications"
   rm -f "$DMG"
   hdiutil create -quiet -volname "DisplayMind $VERSION" -srcfolder "$WORK/image" -fs HFS+ -format UDZO -imagekey zlib-level=9 "$DMG"
@@ -86,6 +88,18 @@ fi
 test -f "$DMG" || die "$DMG does not exist; run tools/dmg.sh first"
 hdiutil verify -quiet "$DMG"
 codesign --verify --strict "$DMG"
+# Also check a previously built image passed via --publish-only.
+(
+  MOUNT=$(mktemp -d "${RUNNER_TEMP:-/private/tmp}/DisplayMind-check.XXXXXX")
+  trap 'rmdir "$MOUNT" 2>/dev/null || true' EXIT
+  hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$MOUNT" "$DMG" </dev/null
+  trap 'hdiutil detach -quiet "$MOUNT" || hdiutil detach -quiet -force "$MOUNT"
+        rmdir "$MOUNT" 2>/dev/null || true' EXIT
+  RESOURCES="$MOUNT/DisplayMind.app/Contents/Resources"
+  cmp LICENSE "$MOUNT/LICENSE.txt"
+  cmp LICENSE "$RESOURCES/LICENSE"
+  cmp Vendor/displayplacer/LICENSE "$RESOURCES/displayplacer-LICENSE.txt"
+)
 if [ "$NOTARIZE" = 1 ] && [ "$DRY" = 0 ]; then
   # Gatekeeper's own verdict, as another Mac would reach it.
   xcrun stapler validate -q "$DMG" || die "$DMG has no notarization ticket stapled"

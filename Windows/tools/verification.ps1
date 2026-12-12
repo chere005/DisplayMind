@@ -9,6 +9,7 @@ function Get-DisplayMindSourceHash([string]$Root) {
 			$relative + ':' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
 		}
 	}
+	$lines += '../LICENSE:' + (Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $Root) 'LICENSE') -Algorithm SHA256).Hash
 	$bytes = [System.Text.Encoding]::UTF8.GetBytes((($lines | Sort-Object) -join "`n"))
 	$sha = [System.Security.Cryptography.SHA256]::Create()
 	try { return ConvertTo-Hex ($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }

@@ -102,4 +102,4 @@ The silver DM mark uses MindSuite's charcoal tile, rounded 9-unit strokes and 96
 
 ## Licensing
 
-DisplayMind is distributed under the [MIT License](LICENSE). The macOS app includes its license and the bundled displayplacer's [MIT License](Vendor/displayplacer/LICENSE) and [provenance](Vendor/displayplacer/ORIGIN.md) in `DisplayMind.app/Contents/Resources`. The Windows portable ZIP and installation include DisplayMind's license.
+DisplayMind is distributed under the [MIT License](LICENSE). Open `LICENSE.txt` beside the app in the disk image to read it before copying DisplayMind. The macOS app includes its license and the bundled displayplacer's [MIT License](Vendor/displayplacer/LICENSE) and [provenance](Vendor/displayplacer/ORIGIN.md) in `DisplayMind.app/Contents/Resources`. Windows setup shows the license and notices before you install or update. The Windows portable ZIP and installation include both files.
