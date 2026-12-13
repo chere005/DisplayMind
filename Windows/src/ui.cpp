@@ -71,14 +71,6 @@ static void drawText(Graphics& g, const std::wstring& text, RectF rect, float si
 	FontFamily family(L"Segoe UI"); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c)); StringFormat f; f.SetTrimming(StringTrimmingEllipsisCharacter); f.SetFormatFlags(StringFormatFlagsLineLimit); if (center) { f.SetAlignment(StringAlignmentCenter); f.SetLineAlignment(StringAlignmentCenter); }
 	g.DrawString(text.c_str(), -1, &font, rect, &f, &brush);
 }
-static HICON makeIcon() {
-	HDC dc = GetDC(nullptr); BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = 64; bi.bmiHeader.biHeight = -64; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-	void* pixels = nullptr; HBITMAP bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &pixels, nullptr, 0); HDC mem = CreateCompatibleDC(dc); auto old = SelectObject(mem, bitmap);
-	{ Graphics g(mem); g.SetSmoothingMode(SmoothingModeAntiAlias); g.Clear(Color(255, 28,28,30)); drawText(g, L"DM", RectF(0,0,64,64), 30, RGB(221,224,229), true, true); }
-	auto data = static_cast<DWORD*>(pixels); for (int i = 0; i < 64 * 64; ++i) data[i] |= 0xff000000;
-	HBITMAP mask = CreateBitmap(64,64,1,1,nullptr); ICONINFO info{TRUE,0,0,mask,bitmap}; HICON icon = CreateIconIndirect(&info);
-	SelectObject(mem,old); DeleteDC(mem); ReleaseDC(nullptr,dc); DeleteObject(mask); DeleteObject(bitmap); return icon;
-}
 // Tray menu section headings are owner-drawn disabled items. They sit on whatever background the system menu has and pick
 // a lavender that keeps 4.5:1 contrast on it, light or dark.
 static COLORREF menuSectionColor(COLORREF background) {
@@ -183,7 +175,7 @@ public:
 	HDEVNOTIFY deviceNotify = nullptr;
 	NOTIFYICONDATAW tray{};
 	UINT taskbarCreated = 0;
-	HICON icon = nullptr;
+	HICON icon = nullptr, smallIcon = nullptr;
 	std::unique_ptr<UpdateController> updates;
 	std::string offeredVersion, previewUpdate;
 	std::vector<std::wstring> menuHeadings;
@@ -194,7 +186,7 @@ public:
 	float canvasScale = 1;
 	int dragIndex = -1; POINT dragStart{}; int dragX = 0, dragY = 0;
 	Window(HINSTANCE h, fs::path dir, bool demo, bool useDark, bool forced) : instance(h), backend(demo ? std::unique_ptr<Backend>(new FixtureBackend) : std::unique_ptr<Backend>(new WindowsBackend)), folder(std::move(dir)), recovery(folder), fixture(demo), dark(useDark), forceTheme(forced) {}
-	~Window() { if (worker.joinable()) worker.join(); audioWatcher.reset(); if (deviceNotify) UnregisterDeviceNotification(deviceNotify); if (bgBrush) DeleteObject(bgBrush); if (cardBrush) DeleteObject(cardBrush); if (sideBrush) DeleteObject(sideBrush); for (auto f : fonts) DeleteObject(f); if (icon) DestroyIcon(icon); }
+	~Window() { if (worker.joinable()) worker.join(); audioWatcher.reset(); if (deviceNotify) UnregisterDeviceNotification(deviceNotify); if (bgBrush) DeleteObject(bgBrush); if (cardBrush) DeleteObject(cardBrush); if (sideBrush) DeleteObject(sideBrush); for (auto f : fonts) DeleteObject(f); if (icon) DestroyIcon(icon); if (smallIcon) DestroyIcon(smallIcon); }
 	int px(int x) const { return int(std::round(x * dpi)); }
 	Palette colors() const { return palette(dark); }
 	HWND ctl(int id) const { auto i = byId.find(id); return i == byId.end() ? nullptr : i->second; }
@@ -212,6 +204,28 @@ public:
 		if (!trayReady) return; tray.uFlags = NIF_INFO; wcsncpy_s(tray.szInfoTitle,title.c_str(),_TRUNCATE); wcsncpy_s(tray.szInfo,message.c_str(),_TRUNCATE); tray.dwInfoFlags = NIIF_INFO; Shell_NotifyIconW(NIM_MODIFY,&tray); tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
 	}
 	void addTray() { trayReady = Shell_NotifyIconW(NIM_ADD, &tray) != FALSE; }
+	void setIcons(UINT windowDpi) {
+		// Windows uses the large icon on the taskbar and the small one in the notification area.
+		auto load = [&](int metric) {
+			int size = GetSystemMetricsForDpi(metric, windowDpi);
+			HICON result = nullptr;
+			if (FAILED(LoadIconWithScaleDown(instance, MAKEINTRESOURCEW(101), size, size, &result)))
+				result = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+			return result;
+		};
+		if (HICON next = load(SM_CXICON)) {
+			SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(next));
+			if (icon) DestroyIcon(icon);
+			icon = next;
+		}
+		if (HICON next = load(SM_CXSMICON)) {
+			SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(next));
+			tray.hIcon = next;
+			if (trayReady) Shell_NotifyIconW(NIM_MODIFY, &tray);
+			if (smallIcon) DestroyIcon(smallIcon);
+			smallIcon = next;
+		}
+	}
 	HFONT font(int size = 14, bool bold = false) {
 		HFONT f = CreateFontW(-px(size),0,0,0,bold ? FW_SEMIBOLD : FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI"); fonts.push_back(f); return f;
 	}
@@ -434,7 +448,7 @@ void Window::paint(HDC dc) {
 		bool side = page == Page::presets || page == Page::rules;
 		if (side) {
 			SolidBrush b(color(c.side)); g.FillRectangle(&b,0,0,240,totalHeight); Pen line(color(c.border)); g.DrawLine(&line,240,0,240,totalHeight);
-			rounded(g,RectF(22,26,38,38),RGB(19,19,21),RGB(19,19,21),9); drawText(g,L"DM",RectF(22,26,38,38),18,RGB(219,224,232),true,true); drawText(g,L"DisplayMind",RectF(74,28,160,34),24,c.text,true);
+			kit::drawLogo(g,RectF(22,26,38,38)); drawText(g,L"DisplayMind",RectF(74,28,160,34),24,c.text,true);
 		}
 		int left = side ? 268 : 28, right = width-28, content = right-left;
 		Pen border(color(c.border)); g.DrawLine(&border,side ? 240.0f : 0.0f,84.0f,float(width),84.0f);
@@ -1075,10 +1089,10 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 	try {
 		switch (m) {
 		case WM_CREATE: {
-			self->dpi=GetDpiForWindow(w)/96.0f; self->icon=static_cast<HICON>(LoadImageW(self->instance,MAKEINTRESOURCEW(101),IMAGE_ICON,64,64,LR_DEFAULTCOLOR)); if (!self->icon) self->icon=makeIcon(); SendMessageW(w,WM_SETICON,ICON_BIG,reinterpret_cast<LPARAM>(self->icon)); SendMessageW(w,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(self->icon));
+			self->dpi=GetDpiForWindow(w)/96.0f; self->setIcons(GetDpiForWindow(w));
 			if (!self->fixture) {
 				self->taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-				self->tray.cbSize=sizeof(self->tray); self->tray.hWnd=w; self->tray.uID=1; self->tray.uFlags=NIF_ICON | NIF_MESSAGE | NIF_TIP; self->tray.uCallbackMessage=WM_TRAY; self->tray.hIcon=self->icon; wcscpy_s(self->tray.szTip,L"DisplayMind"); self->addTray();
+				self->tray.cbSize=sizeof(self->tray); self->tray.hWnd=w; self->tray.uID=1; self->tray.uFlags=NIF_ICON | NIF_MESSAGE | NIF_TIP; self->tray.uCallbackMessage=WM_TRAY; wcscpy_s(self->tray.szTip,L"DisplayMind"); self->addTray();
 				DEV_BROADCAST_DEVICEINTERFACE_W filter{}; filter.dbcc_size=sizeof(filter); filter.dbcc_devicetype=DBT_DEVTYP_DEVICEINTERFACE; self->deviceNotify=RegisterDeviceNotificationW(w,&filter,DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
 				try { self->audioWatcher=std::make_unique<AudioWatcher>(w,WM_HARDWARE); } catch (const std::exception& e) { self->status = e.what(); }
 				SetTimer(w,ID_FALLBACK,60000,nullptr);
@@ -1101,7 +1115,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 			return 0;
 		}
 		case WM_SIZE: self->width=int(LOWORD(b)/self->dpi); self->height=int(HIWORD(b)/self->dpi); if (a!=SIZE_MINIMIZED) self->build(); return 0;
-		case WM_DPICHANGED: { self->dpi=HIWORD(a)/96.0f; auto r=reinterpret_cast<RECT*>(b); SetWindowPos(w,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER | SWP_NOACTIVATE); return 0; }
+		case WM_DPICHANGED: { self->dpi=HIWORD(a)/96.0f; self->setIcons(HIWORD(a)); auto r=reinterpret_cast<RECT*>(b); SetWindowPos(w,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER | SWP_NOACTIVATE); return 0; }
 		case WM_GETMINMAXINFO: { auto p=reinterpret_cast<MINMAXINFO*>(b); p->ptMinTrackSize={self->px(1000),self->px(650)}; return 0; }
 		case WM_ERASEBKGND: return 1;
 		case WM_PAINT: { PAINTSTRUCT ps{}; HDC dc=BeginPaint(w,&ps); self->paint(dc); EndPaint(w,&ps); return 0; }

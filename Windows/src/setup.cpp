@@ -265,6 +265,11 @@ Outcome install(const Options& o, const Environment& e, const Progress& progress
 		makeShortcut(e);
 		progress(90, L"Registering with Windows Settings…");
 		registerUninstall(e, DWORD((uint64_t(total) + selfSize) / 1024));
+		// An in-place upgrade keeps the same icon location. Refresh only the app and its shortcut.
+		if (!e.test) {
+			SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, e.app().c_str(), nullptr);
+			SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, e.shortcut().c_str(), nullptr);
+		}
 		// Open at login keeps whatever the app registered: the install path never changes, so its Run value stays valid.
 		progress(96, L"Cleaning up…");
 		std::error_code ec;

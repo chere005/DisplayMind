@@ -47,10 +47,15 @@ inline float measureText(Graphics& g, const std::wstring& text, float width, flo
 	StringFormat f; RectF box; g.MeasureString(text.c_str(), -1, &font, RectF(0, 0, width, 10000), &f, &box);
 	return box.Height;
 }
-// The DM tile the main window shows beside its name.
+// Reuse the executable's artwork in the app, updater and setup, including its transparent corners.
 inline void drawLogo(Graphics& g, RectF r) {
-	rounded(g, r, RGB(19,19,21), RGB(19,19,21), r.Width * 0.24f);
-	drawText(g, L"DM", r, r.Width * 0.47f, RGB(219,224,232), true, true);
+	static auto icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 128, 128, LR_SHARED));
+	Point bounds[] = {Point(int(r.X), int(r.Y)), Point(int(r.GetRight()), int(r.GetBottom()))};
+	if (!icon || g.TransformPoints(CoordinateSpaceDevice, CoordinateSpaceWorld, bounds, 2) != Ok) return;
+	if (HDC dc = g.GetHDC()) {
+		DrawIconEx(dc, bounds[0].X, bounds[0].Y, icon, bounds[1].X - bounds[0].X, bounds[1].Y - bounds[0].Y, 0, nullptr, DI_NORMAL);
+		g.ReleaseHDC(dc);
+	}
 }
 inline void drawButton(const DRAWITEMSTRUCT* item, const Palette& c, bool primary, float dpi, const std::wstring& text) {
 	Graphics g(item->hDC); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);

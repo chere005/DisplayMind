@@ -15,6 +15,24 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		} throw std::runtime_error("Native UI did not finish before its deadline");
 	};
 	app.testMode=true;
+	test("taskbar and tray use the native icons at each display scale",[&] {
+		for (UINT dpi : {96u, 144u, 192u, GetDpiForWindow(app.hwnd)}) {
+			app.setIcons(dpi);
+			auto checkIcon = [&](WPARAM kind, int metric) {
+				auto icon = reinterpret_cast<HICON>(SendMessageW(app.hwnd, WM_GETICON, kind, 0));
+				ICONINFO info{};
+				expect(icon && GetIconInfo(icon, &info), "Window icon missing");
+				BITMAP bitmap{};
+				GetObjectW(info.hbmColor, sizeof(bitmap), &bitmap);
+				DeleteObject(info.hbmColor); DeleteObject(info.hbmMask);
+				int size = GetSystemMetricsForDpi(metric, dpi);
+				expect(bitmap.bmWidth == size && bitmap.bmHeight == size, "Incorrect icon size");
+				if (kind == ICON_SMALL) expect(app.tray.hIcon == icon, "Tray has a different icon");
+			};
+			checkIcon(ICON_BIG, SM_CXICON);
+			checkIcon(ICON_SMALL, SM_CXSMICON);
+		}
+	});
 	test("native sidebar exposes all saved presets",[&] {
 		expect(SendMessageW(app.ctl(C_PRESETS),LB_GETCOUNT,0,0)==3,"Missing sidebar presets");
 	});
