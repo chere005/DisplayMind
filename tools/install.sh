@@ -94,7 +94,8 @@ rm -rf "$PREV"
 if [ "$REAL" = 1 ]; then
   # A new folder date and a forced re-registration make the Dock and Finder draw this
   # build's icon, not one cached from an earlier install (see tools/build.sh).
-  touch "$TARGET"
+  # The install is already verified here: a failed timestamp update only warns.
+  touch "$TARGET" || echo "Warning: could not update the date of $TARGET; the Dock may show a cached icon." >&2
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TARGET" || true
 fi
 relaunch
