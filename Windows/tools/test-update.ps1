@@ -1,6 +1,6 @@
 # End-to-end updater test against a loopback fixture feed (tools/fixture-feed.ps1). Nothing leaves 127.0.0.1, and the install is
 # redirected into %TEMP% with the setup program's /TESTROOT, so the real install, Start menu and uninstall entry are untouched.
-# A fixture 1.9.1 app and setup are built from the same sources with /p:DmVersion=1.9.1.
+# A fixture app and setup one patch version newer are built from the same sources with /p:DmVersion.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'verification.ps1')
@@ -8,7 +8,7 @@ $report = Get-Content -LiteralPath (Join-Path $root 'artifacts\verification.json
 $version = $report.version
 $setup = Join-Path $root "dist\DisplayMind-Setup-$version-x64.exe"
 if (-not (Test-Path -LiteralPath $setup)) { throw 'Run tools/package.ps1 first.' }
-$newVersion = '1.9.1'
+$parts = $version.Split('.'); $newVersion = "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"  # one patch newer than the build under test
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ('DisplayMind-update-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $feedRoot = Join-Path $work 'feed'
 New-Item -ItemType Directory -Path $feedRoot -Force | Out-Null
@@ -54,7 +54,7 @@ function Publish-Release([int]$Port, [string]$Tag, [string]$SetupFile, [string]$
 
 try {
 	$port = 18100 + (Get-Random -Maximum 700)
-	# Fixture 1.9.1 app and setup, built from the same sources.
+	# Fixture app and setup at $newVersion, built from the same sources.
 	$fixtureDir = Join-Path $work 'fixture-build'
 	New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
 	$msbuild = Get-MSBuildPath

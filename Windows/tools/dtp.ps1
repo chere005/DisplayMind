@@ -1,5 +1,6 @@
 param(
 	[string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\DisplayMind'),
+	[string]$Summary,  # what this release changes, as one clause: the commit subject and the release notes
 	[switch]$Verified,
 	[switch]$DryRun
 )
@@ -23,6 +24,7 @@ $version = Get-DisplayMindVersion $root
 $tag = "windows-v$version"
 $setupName = "DisplayMind-Setup-$version-x64.exe"
 $zipName = "DisplayMind-Windows-$version-x64.zip"
+if (-not $Summary) { throw 'Pass -Summary with what this release changes; it becomes the commit subject and the release notes.' }
 $changes = @(Git-Checked status --porcelain --untracked-files=all)
 foreach ($change in $changes) {
 	if ($change -and $change.Substring(3) -notmatch '^(Windows/|README\.md$)') { throw "Unrelated change is preserved; release stopped: $change" }
@@ -52,14 +54,14 @@ Git-Checked fetch --tags origin | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Remote main has newer work. Integrate it and rerun preflight before release.' }
 Git-Checked add -- Windows README.md | Out-Null
 & git -C $repo diff --cached --quiet
-if ($LASTEXITCODE -eq 1) { Git-Checked commit -m "DisplayMind Windows ${version}: Mac parity, installer and updater" | Out-Null }
+if ($LASTEXITCODE -eq 1) { Git-Checked commit -m "DisplayMind Windows ${version}: $Summary" | Out-Null }
 elseif ($LASTEXITCODE -ne 0) { throw 'Could not inspect staged changes.' }
 $existing = & git -C $repo rev-parse --verify --quiet "refs/tags/$tag^{commit}"
 if ($LASTEXITCODE -eq 0) {
 	if ($existing -ne (Git-Checked rev-parse HEAD | Out-String).Trim()) { throw "$tag already names a different commit." }
 } else { Git-Checked tag -a $tag -m "DisplayMind Windows $version" | Out-Null }
 Git-Checked push --atomic origin main $tag | Out-Null
-& gh release create $tag --repo chere005/DisplayMind --title "DisplayMind for Windows $version" --notes "DisplayMind for Windows ${version}: Mac 1.9 parity (preset folders in the tray menu, Show in tray menu), per-user installer and in-app updater. Download $setupName; verify with its .sha256." --latest=false @assets
+& gh release create $tag --repo chere005/DisplayMind --title "DisplayMind for Windows $version" --notes "DisplayMind for Windows ${version}: $Summary. Download $setupName; verify with its .sha256." --latest=false @assets
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed. The tag is pushed; rerun after fixing gh to publish the release assets." }
 & (Join-Path $PSScriptRoot 'install.ps1') -InstallDirectory $InstallDirectory -Launch | Out-Null
 Write-Output "Released $tag and installed Windows $version."
