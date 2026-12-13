@@ -237,7 +237,7 @@ bool UpdateController::translate(MSG* message) { return dialog && dialog->visibl
 
 void renderUpdatePreview(HINSTANCE instance, const std::string& name, bool dark, const fs::path& png) {
 	UpdateState s;
-	ReleaseUpdate offer; offer.version = "1.10.0"; offer.tag = "windows-v1.10.0";
+	ReleaseUpdate offer; offer.version = "2.1.0"; offer.tag = "windows-v2.1.0";
 	offer.notes = "Adds a per-folder Show in tray menu toggle.\n\xE2\x80\xA2 Tray menu grouped by preset folder\n\xE2\x80\xA2 Faster display detection after a dock change\n\xE2\x80\xA2 Fixes the Revert countdown when the window is hidden\n\xE2\x80\xA2 Setup now keeps your Start menu shortcut";
 	s.update = offer;
 	if (name == "checking") s.phase = UpdatePhase::checking;

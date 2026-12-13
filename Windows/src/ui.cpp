@@ -1299,7 +1299,7 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 			s.folders={{"fixture:work","Work",false,true},{"fixture:travel","Travel",false,!has(L"--hide-folder")}};
 			s.presets[0].folder="fixture:work"; s.presets[1].folder="fixture:work"; s.presets[2].folder="fixture:travel";
 		}
-		if (has(L"--update")) app.previewUpdate="1.10.0";
+		if (has(L"--update")) app.previewUpdate="2.1.0";
 		if (has(L"--pending")) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }
 		renderTrayMenuPreview(app.trayEntries(),app.dark,value(L"--render-preview")); return 0;
 	}
