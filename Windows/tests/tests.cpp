@@ -288,6 +288,57 @@ static void layoutTests(Tests& t) {
 		expect(keptModeError(c)=="Windows kept AMZ at 60 Hz (144 Hz requested) – the GPU may not drive this combination",keptModeError(c));
 		expect(hzText(59.94)=="59.9" && hzText(143.998)=="144" && dispChangeName(DISP_CHANGE_BADMODE)=="DISP_CHANGE_BADMODE");
 	});
+	t.test("refresh candidates try the saved rational, seen timings, the current rate, N/1 then N*1000/1001",[]{
+		auto c=refreshCandidates({144,1},144,{{144000,1001},{59940,1000},{143998,1000}},{143856,1000});
+		expect(c==std::vector<Rate>{{144,1},{143998,1000},{144000,1001},{143856,1000}},"Order or dedup is wrong: N/1 and N*1000/1001 repeat earlier candidates");
+		c=refreshCandidates({60,1},60,{},{59940,1000});
+		expect(c==std::vector<Rate>{{60,1},{59940,1000},{60000,1001}},"The current rate within 1 Hz comes before the generated rates");
+		c=refreshCandidates({60000,1001},0,{{60,1}},{144,1});
+		expect(c==std::vector<Rate>{{60000,1001},{60,1}},"Equal rationals (60/1 seen and generated) are kept once; a far current rate is skipped");
+		c=refreshCandidates({143998,1000},143.998,{{1440000,10000}},{0,0});
+		expect(c==std::vector<Rate>{{143998,1000},{1440000,10000},{144000,1001}},"144/1 equals the seen 1440000/10000 and is kept once");
+		expect(refreshCandidates({0,0},144,{},{})==std::vector<Rate>{{144,1},{144000,1001}},"An invalid saved rate is skipped");
+		expect(refreshCandidates({0,0},0,{{60,1}},{60,1}).empty(),"Nothing to ask for without a wanted rate");
+	});
+	t.test("observed timings cache keys by display and rounded Hz and survives a round trip",[]{
+		TimingCache cache;
+		expect(cache.observe("a",{143998,1000}) && !cache.observe("a",{143998,1000}),"An unchanged timing is not a change");
+		expect(cache.observe("a",{59940,1000}) && cache.observe("b",{60,1}) && !cache.observe("a",{0,0}) && !cache.observe("",{60,1}),"Invalid timings were recorded");
+		expect(cache.observe("a",{144000,1001}) && cache.entries.size()==3,"A new rate at the same rounded Hz replaces the old one");
+		expect(cache.around("a",144)==std::vector<Rate>{{144000,1001}} && cache.around("a",59)==std::vector<Rate>{{59940,1000}} && cache.around("c",60).empty());
+		auto decoded=TimingCache::decode(cache.encode());
+		expect(decoded.entries==cache.entries && decoded.writable,"Round trip lost entries");
+		auto dir=temp(); auto file=dir/L"timings.json";
+		expect(TimingCache::load(file).entries.empty(),"A missing file is an empty cache");
+		expect(cache.save(file) && TimingCache::load(file).entries==cache.entries,"Saved cache did not load back");
+		for (size_t i=0;i<TimingCache::limit+10;++i) decoded.observe("x"+std::to_string(i),{60,1});
+		expect(decoded.entries.size()==TimingCache::limit,"Cache is not bounded");
+	});
+	t.test("observed timings cache tolerates corrupt and newer files without throwing",[]{
+		for (const std::string& text:std::vector<std::string>{"","not json","[1,2]","{\"schemaVersion\":\"one\"}","{\"timings\":[]}","{\"schemaVersion\":1}","{\"schemaVersion\":1,\"timings\":{}}",std::string("\x00\xff",2)}) {
+			auto c=TimingCache::decode(text); expect(c.entries.empty() && c.writable,"Corrupt cache text was not ignored: "+text);
+		}
+		auto mixed=TimingCache::decode("{\"schemaVersion\":1,\"timings\":[{\"display\":\"a\",\"numerator\":143998,\"denominator\":1000},{\"display\":\"b\"},7,{\"display\":\"c\",\"numerator\":60,\"denominator\":0},{\"display\":\"d\",\"numerator\":\"60\",\"denominator\":1}]}");
+		expect(mixed.entries.size()==1 && mixed.around("a",144)==std::vector<Rate>{{143998,1000}},"Valid entries next to bad ones were lost");
+		auto dir=temp(); auto file=dir/L"timings.json";
+		atomicWrite(file,"{\"schemaVersion\":9,\"timings\":[]}");
+		auto newer=TimingCache::load(file); newer.observe("a",{60,1});
+		expect(!newer.writable && !newer.save(file) && readText(file)=="{\"schemaVersion\":9,\"timings\":[]}","A newer cache file was overwritten");
+		atomicWrite(file,"{garbage"); expect(TimingCache::load(file).entries.empty());
+		fs::create_directories(dir/L"folder.json"); expect(TimingCache::load(dir/L"folder.json").entries.empty(),"Unreadable path threw");
+	});
+	t.test("planner asks each target for an overridden exact refresh",[]{
+		auto h=demoHardware(); h.displays.resize(2); auto ds=h.displays;
+		ds[0].mode={2560,1440,144,1}; ds[1].mirror=ds[0].id; ds[1].mode={1920,1080,60,1};
+		std::map<std::string,Rate> rates{{ds[0].id,{143998,1000}},{ds[1].id,{}}};
+		auto p=planLayout(ds,h,{route(ds[0].id,0,10),route(ds[1].id,0,11)},true,false,&rates);
+		expect(p.ids.size()==2,"Plan does not name each path's display");
+		for (size_t i=0;i<p.paths.size();++i) {
+			const auto& r=p.paths[i].targetInfo.refreshRate;
+			if (p.ids[i]==ds[0].id) expect(r.Numerator==143998 && r.Denominator==1000,"Override was not asked for");
+			else expect(!r.Numerator && !r.Denominator && p.paths[i].targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED,"A 0/0 override must leave the target to the driver");
+		}
+	});
 	t.test("planner automatic refresh uses zero over zero and unspecified order",[]{ auto h=demoHardware(); h.displays.resize(1); h.displays[0].mode.numerator=0; auto p=planLayout(h.displays,h,{route(h.displays[0].id,0,10)},true); expect(!p.paths[0].targetInfo.refreshRate.Numerator && !p.paths[0].targetInfo.refreshRate.Denominator && p.paths[0].targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED); });
 }
 static void ruleTests(Tests& t) {

@@ -209,7 +209,7 @@ static void restoreJournal(Backend& backend, const Journal& j) {
 }
 int runWatchdog(const fs::path& folder, bool fixture, FixtureBackend* testBackend) {
 	if (testBackend && !fixture) throw std::runtime_error("Injected backends require fixture recovery");
-	std::unique_ptr<Backend> ownedBackend = fixture ? std::unique_ptr<Backend>(new FixtureBackend) : std::unique_ptr<Backend>(new WindowsBackend);
+	std::unique_ptr<Backend> ownedBackend = fixture ? std::unique_ptr<Backend>(new FixtureBackend) : std::unique_ptr<Backend>(new WindowsBackend(folder));
 	Backend* backend=testBackend ? testBackend : ownedBackend.get();
 	// Only one watchdog may run per data folder, even after an app restart.
 	try {

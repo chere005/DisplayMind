@@ -212,8 +212,9 @@ static MonitorIdentity readMonitorIdentity(const std::string& id, const std::str
 	if (RegGetValueW(key.get(), nullptr, L"EDID", RRF_RT_REG_BINARY, nullptr, edid.data(), &bytes) != ERROR_SUCCESS) return {};
 	return monitorIdentity(std::span(edid).first(bytes), name);
 }
-static Hardware readDisplays(const Query& q, bool enumerateModes) {
-	Hardware h;
+// Every pass records the exact rate each active wired display runs at; timings.json is rewritten only when it changed.
+static Hardware readDisplays(const Query& q, bool enumerateModes, TimingCache* timings = nullptr, const fs::path& file = {}) {
+	Hardware h; bool learned = false;
 	std::set<std::string> seen;
 	std::map<std::string, std::string> roots;
 	for (const auto& r : q.routes) {
@@ -222,6 +223,7 @@ static Hardware readDisplays(const Query& q, bool enumerateModes) {
 		DISPLAYCONFIG_TARGET_DEVICE_NAME n{}; n.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(n), p.targetInfo.adapterId, p.targetInfo.id}; DisplayConfigGetDeviceInfo(&n.header);
 		Display d; d.id = r.id; d.name = n.monitorFriendlyDeviceName[0] ? narrow(n.monitorFriendlyDeviceName) : "Display " + std::to_string(h.displays.size() + 1); d.enabled = active; d.wireless = p.targetInfo.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST;
 		d.rotation = (int(p.targetInfo.rotation) - 1) * 90; if (d.rotation < 0) d.rotation = 0;
+		if (timings && active && !d.wireless) learned = timings->observe(d.id, {static_cast<int>(p.targetInfo.refreshRate.Numerator), static_cast<int>(p.targetInfo.refreshRate.Denominator)}) || learned;
 		d.mode.numerator = static_cast<int>(p.targetInfo.refreshRate.Numerator); d.mode.denominator = static_cast<int>(p.targetInfo.refreshRate.Denominator); if (!d.mode.denominator) { d.mode.numerator = 60; d.mode.denominator = 1; }
 		if (active && p.sourceInfo.modeInfoIdx < q.modes.size() && q.modes[p.sourceInfo.modeInfoIdx].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
 			auto m = q.modes[p.sourceInfo.modeInfoIdx].sourceMode; d.mode.width = static_cast<int>(m.width); d.mode.height = static_cast<int>(m.height); d.x = m.position.x; d.y = m.position.y;
@@ -242,11 +244,13 @@ static Hardware readDisplays(const Query& q, bool enumerateModes) {
 		std::sort(modes.begin(), modes.end(), [](const auto& a, const auto& b) { return std::tuple(a.width, a.height, a.hz()) > std::tuple(b.width, b.height, b.hz()); });
 		h.modes[d.id] = std::move(modes);
 	}
+	if (learned && !file.empty()) timings->save(file);
 	return h;
 }
-std::vector<Display> WindowsBackend::readLayout() { return readDisplays(queryPaths(), false).displays; }
+WindowsBackend::WindowsBackend(const fs::path& folder) : timingsFile(folder.empty() ? fs::path() : folder / L"timings.json"), timings(timingsFile.empty() ? TimingCache{} : TimingCache::load(timingsFile)) {}
+std::vector<Display> WindowsBackend::readLayout() { return readDisplays(queryPaths(), false, &timings, timingsFile).displays; }
 Hardware WindowsBackend::read() {
-	auto h = readDisplays(queryPaths(), true);
+	auto h = readDisplays(queryPaths(), true, &timings, timingsFile);
 	std::set<std::wstring> bluetoothContainers;
 	readDevices(h, bluetoothContainers);
 	try { readAudio(h, bluetoothContainers); }
@@ -258,7 +262,7 @@ Hardware WindowsBackend::read() {
 	}
 	return h;
 }
-DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& current, const std::vector<Route>& routes, bool restore, bool driverRefresh) {
+DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& current, const std::vector<Route>& routes, bool restore, bool driverRefresh, const std::map<std::string, Rate>* refresh) {
 	validate(wanted);
 	auto ds = restore ? wanted : layoutWithExtraDisplays(wanted, current.displays);
 	validate(ds);
@@ -303,13 +307,15 @@ DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& curre
 		p.targetInfo.rotation = static_cast<DISPLAYCONFIG_ROTATION>(rootDisplay.rotation / 90 + 1);
 		p.targetInfo.scaling = DISPLAYCONFIG_SCALING_PREFERRED;
 		// Refresh is per target: a 60 Hz TV mirroring a 144 Hz monitor keeps asking for its own 60 Hz.
-		if (d.mode.numerator && !driverRefresh) {
-			p.targetInfo.refreshRate = {static_cast<UINT32>(d.mode.numerator), static_cast<UINT32>(d.mode.denominator)};
+		Rate rate{d.mode.numerator, d.mode.denominator};
+		if (refresh) if (auto o = refresh->find(d.id); o != refresh->end()) rate = o->second;
+		if (rate.valid() && !driverRefresh) {
+			p.targetInfo.refreshRate = {static_cast<UINT32>(rate.numerator), static_cast<UINT32>(rate.denominator)};
 			// An explicit refresh needs a concrete scan-line order; unspecified
 			// together with a nonzero refresh is rejected with ERROR_INVALID_PARAMETER.
 			if (p.targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED) p.targetInfo.scanLineOrdering=DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
 		} else { p.targetInfo.refreshRate={0,0}; p.targetInfo.scanLineOrdering=DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED; }
-		plan.paths.push_back(p);
+		plan.paths.push_back(p); plan.ids.push_back(d.id);
 	}
 	return plan;
 }
@@ -367,6 +373,64 @@ std::string keptModeError(const ModeCorrection& c) {
 	if (c.refresh) return "Windows kept " + c.name + " at " + hzText(c.actualHz) + " Hz (" + hzText(c.wantedHz) + " Hz requested) – the GPU may not drive this combination";
 	return "Windows kept " + c.name + " at " + std::to_string(c.actualWidth) + " × " + std::to_string(c.actualHeight) + " (" + std::to_string(c.width) + " × " + std::to_string(c.height) + " requested) – the GPU may not drive this combination";
 }
+static bool sameRate(const Rate& a, const Rate& b) { return int64_t(a.numerator) * b.denominator == int64_t(b.numerator) * a.denominator; }
+std::vector<Rate> refreshCandidates(Rate saved, double wantedHz, const std::vector<Rate>& observed, Rate current) {
+	if (wantedHz <= 0) wantedHz = saved.hz();
+	std::vector<Rate> out;
+	auto add = [&](const Rate& r) { if (r.valid() && std::none_of(out.begin(), out.end(), [&](const Rate& o) { return sameRate(o, r); })) out.push_back(r); };
+	auto close = [&](const Rate& r) { return wantedHz > 0 && std::abs(r.hz() - wantedHz) <= 1.0; };
+	add(saved);
+	auto seen = observed;
+	std::stable_sort(seen.begin(), seen.end(), [&](const Rate& a, const Rate& b) { return std::abs(a.hz() - wantedHz) < std::abs(b.hz() - wantedHz); });
+	for (const auto& r : seen) if (close(r)) add(r);
+	if (close(current)) add(current);
+	if (wantedHz >= 1 && wantedHz <= 1000) {
+		const int n = static_cast<int>(std::lround(wantedHz));
+		add({n, 1}); add({n * 1000, 1001});
+	}
+	return out;
+}
+bool TimingCache::observe(const std::string& id, Rate rate) {
+	if (id.empty() || !rate.valid() || rate.hz() < 1 || rate.hz() > 1000) return false;
+	std::pair<std::string, int> key{id, static_cast<int>(std::lround(rate.hz()))};
+	if (auto i = entries.find(key); i != entries.end()) { if (i->second == rate) return false; i->second = rate; return true; }
+	if (entries.size() >= limit) return false;
+	entries.emplace(std::move(key), rate);
+	return true;
+}
+std::vector<Rate> TimingCache::around(const std::string& id, double hz) const {
+	std::vector<Rate> out;
+	for (const auto& [key, rate] : entries) if (key.first == id && std::abs(rate.hz() - hz) <= 1.0) out.push_back(rate);
+	return out;
+}
+std::string TimingCache::encode() const {
+	Json::Array list;
+	for (const auto& [key, rate] : entries) list.push_back(Json::Object{{"display", key.first}, {"numerator", rate.numerator}, {"denominator", rate.denominator}});
+	return Json(Json::Object{{"schemaVersion", 1}, {"timings", list}}).dump() + "\n";
+}
+TimingCache TimingCache::decode(const std::string& text) noexcept {
+	TimingCache cache;
+	try {
+		auto json = Json::parse(text);
+		const int schema = json.num("schemaVersion");
+		if (schema > 1) { cache.writable = false; return cache; }
+		if (schema != 1) return {};
+		for (const auto& entry : json.at("timings").array()) {
+			try { cache.observe(entry.str("display"), {entry.num("numerator"), entry.num("denominator")}); } catch (...) {}
+		}
+	} catch (...) { return {}; }
+	return cache;
+}
+TimingCache TimingCache::load(const fs::path& file) noexcept {
+	try { std::error_code ec; if (file.empty() || !fs::exists(file, ec)) return {}; return decode(readText(file)); } catch (...) { return {}; }
+}
+bool TimingCache::save(const fs::path& file) const noexcept {
+	if (!writable || file.empty()) return false;
+	try { atomicWrite(file, encode()); return true; } catch (...) { return false; }
+}
+static LONG validateConfig(std::vector<DISPLAYCONFIG_PATH_INFO>& paths, std::vector<DISPLAYCONFIG_MODE_INFO>& modes, bool strict) {
+	return SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(), static_cast<UINT32>(modes.size()), modes.data(), SDC_VALIDATE | SDC_USE_SUPPLIED_DISPLAY_CONFIG | (strict ? 0 : SDC_ALLOW_CHANGES));
+}
 static std::string targetKey(const DISPLAYCONFIG_PATH_INFO& p) { return std::to_string(p.targetInfo.adapterId.HighPart) + ":" + std::to_string(p.targetInfo.adapterId.LowPart) + ":" + std::to_string(p.targetInfo.id); }
 // Integer refresh rates the source can drive at this desktop size (current orientation), as Windows Settings offers them.
 static std::vector<int> frequencies(const std::wstring& gdi, int width, int height) {
@@ -375,51 +439,101 @@ static std::vector<int> frequencies(const std::wstring& gdi, int width, int heig
 		if (mode.dmBitsPerPel == 32 && int(mode.dmPelsWidth) == width && int(mode.dmPelsHeight) == height && mode.dmDisplayFrequency > 1) out.push_back(int(mode.dmDisplayFrequency));
 	return out;
 }
-// Clone-group displays share one GDI source, so ChangeDisplaySettingsEx cannot address one of them. Re-apply the active
-// configuration with every other target's exact timing pinned and only these targets asking for their own refresh.
-static LONG retargetRefresh(const std::map<std::string, Mode>& targets) {
+struct ActiveConfig { std::vector<DISPLAYCONFIG_PATH_INFO> paths; std::vector<DISPLAYCONFIG_MODE_INFO> modes; };
+static ActiveConfig queryActive() {
 	for (int attempt = 0; attempt < 8; ++attempt) {
 		UINT32 np = 0, nm = 0; checkWin(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm), "Size display configuration");
-		std::vector<DISPLAYCONFIG_PATH_INFO> paths(np); std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
-		auto r = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr);
-		if (r == ERROR_INSUFFICIENT_BUFFER) continue; checkWin(r, "Read display configuration"); paths.resize(np); modes.resize(nm);
-		std::vector<DISPLAYCONFIG_MODE_INFO> kept; std::map<UINT32, UINT32> moved;
-		auto keep = [&](UINT32 index) -> UINT32 {
-			if (index == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || index >= modes.size()) return DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
-			if (auto i = moved.find(index); i != moved.end()) return i->second;
-			kept.push_back(modes[index]); return moved[index] = static_cast<UINT32>(kept.size() - 1);
-		};
-		for (auto& p : paths) {
-			p.sourceInfo.modeInfoIdx = keep(p.sourceInfo.modeInfoIdx);
-			auto wanted = targets.find(targetKey(p));
-			if (wanted == targets.end()) { p.targetInfo.modeInfoIdx = keep(p.targetInfo.modeInfoIdx); continue; }
-			p.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
-			p.targetInfo.refreshRate = {static_cast<UINT32>(wanted->second.numerator), static_cast<UINT32>(wanted->second.denominator)};
-			if (p.targetInfo.scanLineOrdering == DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED) p.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
-		}
-		const UINT32 flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
-		auto valid = SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(), static_cast<UINT32>(kept.size()), kept.data(), flags | SDC_VALIDATE);
-		if (valid != ERROR_SUCCESS) return valid;
-		return SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(), static_cast<UINT32>(kept.size()), kept.data(), flags | SDC_APPLY | SDC_SAVE_TO_DATABASE);
+		ActiveConfig c{std::vector<DISPLAYCONFIG_PATH_INFO>(np), std::vector<DISPLAYCONFIG_MODE_INFO>(nm)};
+		auto r = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, c.paths.data(), &nm, c.modes.data(), nullptr);
+		if (r == ERROR_INSUFFICIENT_BUFFER) continue; checkWin(r, "Read display configuration"); c.paths.resize(np); c.modes.resize(nm);
+		return c;
 	}
-	return ERROR_INSUFFICIENT_BUFFER;
+	throw std::runtime_error("Displays kept changing while reading their configuration");
+}
+// The active configuration with every target's exact timing pinned, except the targets in rates, which ask for that rate.
+static ActiveConfig pinnedConfig(const ActiveConfig& active, const std::map<std::string, Rate>& rates) {
+	ActiveConfig out; out.paths = active.paths; std::map<UINT32, UINT32> moved;
+	auto keep = [&](UINT32 index) -> UINT32 {
+		if (index == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || index >= active.modes.size()) return DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+		if (auto i = moved.find(index); i != moved.end()) return i->second;
+		out.modes.push_back(active.modes[index]); return moved[index] = static_cast<UINT32>(out.modes.size() - 1);
+	};
+	for (auto& p : out.paths) {
+		p.sourceInfo.modeInfoIdx = keep(p.sourceInfo.modeInfoIdx);
+		auto wanted = rates.find(targetKey(p));
+		if (wanted == rates.end()) { p.targetInfo.modeInfoIdx = keep(p.targetInfo.modeInfoIdx); continue; }
+		p.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+		p.targetInfo.refreshRate = {static_cast<UINT32>(wanted->second.numerator), static_cast<UINT32>(wanted->second.denominator)};
+		if (p.targetInfo.scanLineOrdering == DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED) p.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+	}
+	return out;
+}
+// A clone target to bring to its own refresh: the display id, the rate wanted, and the exact rationals to try in order.
+struct RefreshGoal { std::string id; double wantedHz = 0; std::vector<Rate> candidates; };
+// Clone-group displays share one GDI source, so ChangeDisplaySettingsEx cannot address one of them. Re-apply the active
+// configuration with every other target's exact timing pinned and only these targets asking for their own refresh.
+// Each target takes its first untried candidate that validates strictly (without SDC_ALLOW_CHANGES), else the first that
+// validates with it. After each apply the targets are read back; one still off moves on to its next candidate. At most
+// three applies per call limit flicker; tried (per display id) carries over between correction stages.
+static LONG retargetRefresh(std::map<std::string, RefreshGoal> goals, std::map<std::string, std::vector<Rate>>& tried) {
+	LONG failure = ERROR_SUCCESS;
+	auto untried = [&](const RefreshGoal& g, const Rate& r) { const auto& t = tried[g.id]; return std::none_of(t.begin(), t.end(), [&](const Rate& x) { return x == r; }); };
+	for (int applies = 0; applies < 3 && !goals.empty(); ++applies) {
+		auto active = queryActive();
+		std::map<std::string, Rate> picks;
+		for (const auto& [key, goal] : goals) {
+			bool chosen = false;
+			for (bool strict : {true, false}) {
+				for (const auto& rate : goal.candidates) {
+					if (!untried(goal, rate)) continue;
+					auto probe = pinnedConfig(active, {{key, rate}});
+					auto result = validateConfig(probe.paths, probe.modes, strict);
+					if (result == ERROR_SUCCESS) { picks[key] = rate; chosen = true; break; }
+					if (failure == ERROR_SUCCESS) failure = result;
+				}
+				if (chosen) break;
+			}
+		}
+		// Nothing left to try: report the validation error, or let the caller's read-back report the kept rate.
+		if (picks.empty()) return failure;
+		auto config = pinnedConfig(active, picks);
+		if (picks.size() > 1 && validateConfig(config.paths, config.modes, false) != ERROR_SUCCESS) {
+			picks = {*picks.begin()}; config = pinnedConfig(active, picks);
+		}
+		for (const auto& [key, rate] : picks) tried[goals.at(key).id].push_back(rate);
+		auto result = validateConfig(config.paths, config.modes, false);
+		if (result == ERROR_SUCCESS) result = SetDisplayConfig(static_cast<UINT32>(config.paths.size()), config.paths.data(), static_cast<UINT32>(config.modes.size()), config.modes.data(), SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_APPLY | SDC_SAVE_TO_DATABASE);
+		failure = result;
+		if (result != ERROR_SUCCESS) continue;
+		std::this_thread::sleep_for(std::chrono::milliseconds(400));
+		for (const auto& p : queryActive().paths) {
+			auto goal = goals.find(targetKey(p));
+			if (goal == goals.end() || !picks.count(goal->first) || !p.targetInfo.refreshRate.Denominator) continue;
+			if (std::abs(double(p.targetInfo.refreshRate.Numerator) / p.targetInfo.refreshRate.Denominator - goal->second.wantedHz) <= 1.0) goals.erase(goal);
+		}
+	}
+	return failure;
 }
 // The topology call treats refresh as a hint, so the driver can keep the rate its database holds for that topology.
 // Read back each display and correct any whose size or refresh is off, then re-read; at most two correction stages.
-static void correctModes(const std::vector<Display>& wanted, bool stepwise) {
+static void correctModes(const std::vector<Display>& wanted, bool stepwise, TimingCache& timings, const fs::path& timingsFile) {
+	std::map<std::string, std::vector<Rate>> tried;
 	for (int stage = 0;; ++stage) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(400));
 		auto q = queryPaths();
-		auto fixes = modeCorrections(wanted, readDisplays(q, false).displays);
+		auto fixes = modeCorrections(wanted, readDisplays(q, false, &timings, timingsFile).displays);
 		if (fixes.empty()) return;
 		if (stage == 2) throw std::runtime_error(keptModeError(fixes.front()));
 		std::string refused;
-		std::map<std::string, Mode> clones;
+		std::map<std::string, RefreshGoal> clones;
 		bool commit = false;
 		for (const auto& c : fixes) {
 			auto route = std::find_if(q.routes.begin(), q.routes.end(), [&](const Route& r) { return r.id == c.id && (r.path.flags & DISPLAYCONFIG_PATH_ACTIVE); });
 			if (route == q.routes.end()) continue;
-			if (c.shared && c.refresh) clones[targetKey(route->path)] = c.wanted;
+			if (c.shared && c.refresh) {
+				const Rate current{static_cast<int>(route->path.targetInfo.refreshRate.Numerator), static_cast<int>(route->path.targetInfo.refreshRate.Denominator)};
+				clones[targetKey(route->path)] = {c.id, c.wantedHz, refreshCandidates({c.wanted.numerator, c.wanted.denominator}, c.wantedHz, timings.around(c.id, c.wantedHz), current)};
+			}
 			if (c.mirror || (!c.size && c.shared)) continue;
 			DEVMODEW mode{}; mode.dmSize = sizeof(mode);
 			mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION;
@@ -441,7 +555,7 @@ static void correctModes(const std::vector<Display>& wanted, bool stepwise) {
 			if (result != DISP_CHANGE_SUCCESSFUL && refused.empty()) refused = "Windows could not apply the corrected display modes (" + dispChangeName(result) + ")";
 		}
 		if (!clones.empty()) {
-			auto result = retargetRefresh(clones);
+			auto result = retargetRefresh(clones, tried);
 			if (result != ERROR_SUCCESS && refused.empty()) {
 				auto first = std::find_if(fixes.begin(), fixes.end(), [](const ModeCorrection& c) { return c.shared && c.refresh; });
 				refused = keptModeError(*first) + " (" + systemError(static_cast<DWORD>(result)) + ")";
@@ -450,16 +564,51 @@ static void correctModes(const std::vector<Display>& wanted, bool stepwise) {
 		if (!refused.empty()) throw std::runtime_error(refused);
 	}
 }
+// A saved rate such as 144/1 (picked from the integer EnumDisplaySettings list) may not be a timing the target has; its
+// real one can be 143998/1000 or 144000/1001, and DisplayConfig can reject 144/1 or swap in another rate. Resolve each
+// target's saved refresh to the first candidate the driver validates (strictly first) with the other targets left to the
+// driver. Validation only: nothing is applied here. An empty map keeps every saved rational.
+static std::map<std::string, Rate> resolvePlanRefresh(const std::vector<Display>& ds, const Hardware& hardware, const std::vector<Route>& routes, bool restore, const TimingCache& timings) {
+	auto plan = planLayout(ds, hardware, routes, restore);
+	auto saved = validateConfig(plan.paths, plan.modes, true);
+	if (saved == ERROR_SUCCESS || saved == ERROR_ACCESS_DENIED) return {};
+	std::map<std::string, Rate> rates, picks;
+	for (size_t i = 0; i < plan.paths.size(); ++i) {
+		const auto& r = plan.paths[i].targetInfo.refreshRate;
+		if (r.Numerator && r.Denominator) rates[plan.ids[i]] = {static_cast<int>(r.Numerator), static_cast<int>(r.Denominator)};
+	}
+	for (const auto& [id, rate] : rates) {
+		Rate current;
+		for (const auto& d : hardware.displays) if (d.id == id && d.enabled) current = {d.mode.numerator, d.mode.denominator};
+		auto candidates = refreshCandidates(rate, rate.hz(), timings.around(id, rate.hz()), current);
+		std::map<std::string, Rate> probe;
+		for (const auto& [other, unused] : rates) probe[other] = Rate{};
+		bool chosen = false;
+		for (bool strict : {true, false}) {
+			for (const auto& candidate : candidates) {
+				probe[id] = candidate;
+				auto p = planLayout(ds, hardware, routes, restore, false, &probe);
+				if (validateConfig(p.paths, p.modes, strict) == ERROR_SUCCESS) { picks[id] = candidate; chosen = true; break; }
+			}
+			if (chosen) break;
+		}
+	}
+	if (picks.empty()) return {};
+	auto combined = planLayout(ds, hardware, routes, restore, false, &picks);
+	return validateConfig(combined.paths, combined.modes, false) == ERROR_SUCCESS ? picks : std::map<std::string, Rate>{};
+}
 void WindowsBackend::apply(const std::vector<Display>& ds, bool restore, ApplyStrategy strategy) {
 	auto q = queryPaths();
-	auto hardware = readDisplays(q, false);
-	auto plan = planLayout(ds, hardware, q.routes, restore, strategy != ApplyStrategy::saved);
+	auto hardware = readDisplays(q, false, &timings, timingsFile);
+	const bool driverRefresh = strategy != ApplyStrategy::saved;
+	const auto rates = driverRefresh ? std::map<std::string, Rate>{} : resolvePlanRefresh(ds, hardware, q.routes, restore, timings);
+	auto plan = planLayout(ds, hardware, q.routes, restore, driverRefresh, &rates);
 	const UINT32 flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
 	auto validation = SetDisplayConfig(static_cast<UINT32>(plan.paths.size()), plan.paths.data(), static_cast<UINT32>(plan.modes.size()), plan.modes.data(), flags | SDC_VALIDATE);
 	if (validation == ERROR_ACCESS_DENIED) throw std::runtime_error("Windows denied display control in this session. Open DisplayMind from the Windows desktop to apply layouts.");
 	checkWin(validation, "Windows rejected this display arrangement");
 	checkWin(SetDisplayConfig(static_cast<UINT32>(plan.paths.size()), plan.paths.data(), static_cast<UINT32>(plan.modes.size()), plan.modes.data(), flags | SDC_APPLY | SDC_SAVE_TO_DATABASE), "Apply display arrangement");
-	correctModes(restore ? ds : layoutWithExtraDisplays(ds, hardware.displays), strategy == ApplyStrategy::stepwise);
+	correctModes(restore ? ds : layoutWithExtraDisplays(ds, hardware.displays), strategy == ApplyStrategy::stepwise, timings, timingsFile);
 }
 // Windows exposes endpoint enumeration publicly, but default-endpoint selection
 // still uses the OS PolicyConfig COM interface. Keep its ABI isolated here.

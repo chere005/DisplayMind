@@ -185,7 +185,7 @@ public:
 	std::vector<std::pair<int, RectF>> canvasRects;
 	float canvasScale = 1;
 	int dragIndex = -1; POINT dragStart{}; int dragX = 0, dragY = 0;
-	Window(HINSTANCE h, fs::path dir, bool demo, bool useDark, bool forced) : instance(h), backend(demo ? std::unique_ptr<Backend>(new FixtureBackend) : std::unique_ptr<Backend>(new WindowsBackend)), folder(std::move(dir)), recovery(folder), fixture(demo), dark(useDark), forceTheme(forced) {}
+	Window(HINSTANCE h, fs::path dir, bool demo, bool useDark, bool forced) : instance(h), backend(demo ? std::unique_ptr<Backend>(new FixtureBackend) : std::unique_ptr<Backend>(new WindowsBackend(dir))), folder(std::move(dir)), recovery(folder), fixture(demo), dark(useDark), forceTheme(forced) {}
 	~Window() { if (worker.joinable()) worker.join(); audioWatcher.reset(); if (deviceNotify) UnregisterDeviceNotification(deviceNotify); if (bgBrush) DeleteObject(bgBrush); if (cardBrush) DeleteObject(cardBrush); if (sideBrush) DeleteObject(sideBrush); for (auto f : fonts) DeleteObject(f); if (icon) DestroyIcon(icon); if (smallIcon) DestroyIcon(smallIcon); }
 	int px(int x) const { return int(std::round(x * dpi)); }
 	Palette colors() const { return palette(dark); }
