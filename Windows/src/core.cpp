@@ -273,6 +273,20 @@ std::map<std::string, std::string> reconnectMonitors(Settings& settings, const H
 	std::erase_if(settings.known, [&](const Device& d) { return !knownIds.insert(d.id).second; });
 	return rebound;
 }
+bool movePreset(Settings& s, const std::string& id, int delta, const std::function<bool(const Preset&)>& visible) {
+	if (!delta) return false;
+	auto at = std::find_if(s.presets.begin(), s.presets.end(), [&](const Preset& p) { return p.id == id; });
+	if (at == s.presets.end()) return false;
+	const auto from = at - s.presets.begin();
+	const auto step = delta < 0 ? -1 : 1;
+	for (auto i = from + step; i >= 0 && i < std::ssize(s.presets); i += step) {
+		const auto& other = s.presets[size_t(i)];
+		if (other.folder != at->folder || (visible && !visible(other))) continue;
+		std::swap(s.presets[size_t(from)], s.presets[size_t(i)]);
+		return true;
+	}
+	return false;
+}
 void makeMain(std::vector<Display>& ds, const std::string& id) {
 	auto i = std::find_if(ds.begin(), ds.end(), [&](const auto& d) { return d.id == id && d.enabled && d.mirror.empty(); });
 	if (i == ds.end()) return; const int x = i->x, y = i->y;
@@ -382,8 +396,11 @@ Settings demoSettings() {
 	p.id = "fixture:laptop"; p.name = "Just the laptop"; p.displays = {h.displays[2]}; p.displays[0].x = p.displays[0].y = 0; s.presets.push_back(p);
 	Rule r; r.id = "fixture:rule"; r.name = "When I dock"; r.preset = s.presets[0].id; r.required = {h.devices.back()}; s.rules = {r}; s.known = h.devices; return s;
 }
-void FixtureBackend::apply(const std::vector<Display>& layout, bool restore) {
-	++writes; if (fails-- > 0) throw std::runtime_error("Fixture driver rejected layout");
+ApplyStrategy applyStrategyForAttempt(int attempt) {
+	return attempt <= 0 ? ApplyStrategy::saved : attempt == 1 ? ApplyStrategy::driverPreferred : ApplyStrategy::stepwise;
+}
+void FixtureBackend::apply(const std::vector<Display>& layout, bool restore, ApplyStrategy strategy) {
+	++writes; strategies.push_back(strategy); if (fails-- > 0) throw std::runtime_error("Fixture driver rejected layout");
 	hardware.displays = restore ? layout : layoutWithExtraDisplays(layout, hardware.displays);
 	if (wrongReads-- > 0) hardware.displays[0].x += 42;
 }

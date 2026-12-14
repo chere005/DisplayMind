@@ -164,7 +164,9 @@ ApplyOutcome applyPreset(Backend& backend, Recovery& recovery, const Preset& req
 			recovery.update(j.id,[](auto& state) { if (state.state!="applying" || state.deadline<=utcMillis()) throw std::runtime_error("Recovery has taken ownership of this display change"); });
 			try {
 				auto expected = layoutWithExtraDisplays(p.displays, backend.readLayout());
-				backend.apply(expected);
+				// Each attempt takes a different route (saved refresh, driver-preferred timing, one display at a time),
+				// so a driver that refused or ignored one request is not sent the identical request again.
+				backend.apply(expected, false, applyStrategyForAttempt(attempt));
 				for (int check = 0; check < 4; ++check) { if (matches(expected, backend.readLayout())) { last.clear(); break; } last = "Windows did not keep the requested layout"; std::this_thread::sleep_for(std::chrono::milliseconds(fixture ? 1 : 350)); }
 				if (last.empty()) break;
 			} catch (const std::exception& e) { last = e.what(); }
@@ -192,7 +194,7 @@ static void restoreJournal(Backend& backend, const Journal& j) {
 		std::string last;
 		for (int attempt = 0; attempt < 3 && !verified; ++attempt) {
 			try {
-				backend.apply(previous, true);
+				backend.apply(previous, true, applyStrategyForAttempt(attempt));
 				for (int check = 0; check < 4 && !verified; ++check) {
 					verified = matchesEntireLayout(previous, backend.readLayout());
 					if (!verified) std::this_thread::sleep_for(std::chrono::milliseconds(j.fixture ? 1 : 350));

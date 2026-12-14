@@ -45,13 +45,29 @@ struct DisplayPlan {
 	std::vector<DISPLAYCONFIG_PATH_INFO> paths;
 	std::vector<DISPLAYCONFIG_MODE_INFO> modes;
 };
-DisplayPlan planLayout(const std::vector<Display>& layout, const Hardware& current, const std::vector<Route>& routes, bool restore);
+// Each target asks for its own saved refresh (clone targets included); resolution comes from the root source.
+// driverRefresh asks for 0/0 with unspecified scan-line order so the driver picks a timing it accepts.
+DisplayPlan planLayout(const std::vector<Display>& layout, const Hardware& current, const std::vector<Route>& routes, bool restore, bool driverRefresh = false);
+// A display whose mode Windows did not take from the topology change. Mirror and clone-root (shared) displays share
+// one GDI source, so their refresh is corrected through the display configuration rather than ChangeDisplaySettingsEx.
+struct ModeCorrection {
+	std::string id, name;
+	bool mirror = false, shared = false, size = false, refresh = false;
+	int width = 0, height = 0, x = 0, y = 0, actualWidth = 0, actualHeight = 0;
+	double wantedHz = 0, actualHz = 0;
+	Mode wanted;
+};
+std::vector<ModeCorrection> modeCorrections(const std::vector<Display>& wanted, const std::vector<Display>& actual);
+int nearestFrequency(const std::vector<int>& available, double wanted);
+std::string hzText(double hz);
+std::string dispChangeName(LONG code);
+std::string keptModeError(const ModeCorrection& correction);
 MonitorIdentity monitorIdentity(std::span<const BYTE> edid, const std::string& name);
 class WindowsBackend : public Backend {
 public:
 	Hardware read() override;
 	std::vector<Display> readLayout() override;
-	void apply(const std::vector<Display>& layout, bool restore = false) override;
+	void apply(const std::vector<Display>& layout, bool restore = false, ApplyStrategy strategy = ApplyStrategy::saved) override;
 	std::string setAudio(const Audio& selection, bool protectBluetooth = true) override;
 	std::string restoreAudio(const Audio& selection, const std::vector<Audio>& roles) override;
 	void connect(const std::string& receiver, const std::string& display) override;

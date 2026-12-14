@@ -15,6 +15,7 @@
 #include <UIAutomation.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <numeric>
 #include <thread>
 #include <chrono>
@@ -257,7 +258,7 @@ Hardware WindowsBackend::read() {
 	}
 	return h;
 }
-DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& current, const std::vector<Route>& routes, bool restore) {
+DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& current, const std::vector<Route>& routes, bool restore, bool driverRefresh) {
 	validate(wanted);
 	auto ds = restore ? wanted : layoutWithExtraDisplays(wanted, current.displays);
 	validate(ds);
@@ -301,8 +302,9 @@ DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& curre
 		const auto& rootDisplay = *std::find_if(ds.begin(), ds.end(), [&](const auto& a) { return a.id == root; });
 		p.targetInfo.rotation = static_cast<DISPLAYCONFIG_ROTATION>(rootDisplay.rotation / 90 + 1);
 		p.targetInfo.scaling = DISPLAYCONFIG_SCALING_PREFERRED;
-		if (rootDisplay.mode.numerator) {
-			p.targetInfo.refreshRate = {static_cast<UINT32>(rootDisplay.mode.numerator), static_cast<UINT32>(rootDisplay.mode.denominator)};
+		// Refresh is per target: a 60 Hz TV mirroring a 144 Hz monitor keeps asking for its own 60 Hz.
+		if (d.mode.numerator && !driverRefresh) {
+			p.targetInfo.refreshRate = {static_cast<UINT32>(d.mode.numerator), static_cast<UINT32>(d.mode.denominator)};
 			// An explicit refresh needs a concrete scan-line order; unspecified
 			// together with a nonzero refresh is rejected with ERROR_INVALID_PARAMETER.
 			if (p.targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED) p.targetInfo.scanLineOrdering=DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
@@ -311,15 +313,153 @@ DisplayPlan planLayout(const std::vector<Display>& wanted, const Hardware& curre
 	}
 	return plan;
 }
-void WindowsBackend::apply(const std::vector<Display>& ds, bool restore) {
+std::vector<ModeCorrection> modeCorrections(const std::vector<Display>& wanted, const std::vector<Display>& actual) {
+	std::vector<ModeCorrection> out;
+	for (const auto& d : wanted) {
+		if (!d.enabled || d.wireless) continue;
+		auto a = std::find_if(actual.begin(), actual.end(), [&](const Display& x) { return x.id == d.id; });
+		// A missing or disabled display is a topology failure; the caller's layout check reports it.
+		if (a == actual.end() || !a->enabled) continue;
+		const auto& rootId = d.mirror.empty() ? d.id : d.mirror;
+		auto root = std::find_if(wanted.begin(), wanted.end(), [&](const Display& x) { return x.id == rootId; });
+		if (root == wanted.end()) continue;
+		ModeCorrection c;
+		c.id = d.id; c.name = d.name; c.mirror = !d.mirror.empty(); c.wanted = d.mode;
+		c.shared = c.mirror || std::any_of(wanted.begin(), wanted.end(), [&](const Display& x) { return x.enabled && x.mirror == d.id; });
+		c.width = root->mode.width; c.height = root->mode.height; c.x = d.x; c.y = d.y;
+		c.actualWidth = a->mode.width; c.actualHeight = a->mode.height;
+		c.wantedHz = d.mode.numerator ? d.mode.hz() : 0; c.actualHz = a->mode.hz();
+		// A clone target's resolution is its source's; only the source can be off in size.
+		c.size = !c.mirror && (c.width != c.actualWidth || c.height != c.actualHeight);
+		c.refresh = c.wantedHz > 0 && std::abs(c.wantedHz - c.actualHz) > 1.0;
+		if (c.size || c.refresh) out.push_back(std::move(c));
+	}
+	return out;
+}
+int nearestFrequency(const std::vector<int>& available, double wanted) {
+	int best = 0; double distance = 0;
+	for (int hz : available) {
+		if (hz <= 1) continue;
+		double d = std::abs(hz - wanted);
+		if (!best || d < distance - 1e-9 || (std::abs(d - distance) <= 1e-9 && hz > best)) { best = hz; distance = d; }
+	}
+	return best ? best : int(std::lround(wanted));
+}
+std::string hzText(double hz) {
+	if (std::abs(hz - std::round(hz)) < 0.05) return std::to_string(std::lround(hz));
+	auto tenths = std::lround(hz * 10);
+	return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+}
+std::string dispChangeName(LONG code) {
+	switch (code) {
+	case DISP_CHANGE_SUCCESSFUL: return "DISP_CHANGE_SUCCESSFUL";
+	case DISP_CHANGE_RESTART: return "DISP_CHANGE_RESTART";
+	case DISP_CHANGE_FAILED: return "DISP_CHANGE_FAILED";
+	case DISP_CHANGE_BADMODE: return "DISP_CHANGE_BADMODE";
+	case DISP_CHANGE_NOTUPDATED: return "DISP_CHANGE_NOTUPDATED";
+	case DISP_CHANGE_BADFLAGS: return "DISP_CHANGE_BADFLAGS";
+	case DISP_CHANGE_BADPARAM: return "DISP_CHANGE_BADPARAM";
+	case DISP_CHANGE_BADDUALVIEW: return "DISP_CHANGE_BADDUALVIEW";
+	default: return "DISP_CHANGE " + std::to_string(code);
+	}
+}
+std::string keptModeError(const ModeCorrection& c) {
+	if (c.refresh) return "Windows kept " + c.name + " at " + hzText(c.actualHz) + " Hz (" + hzText(c.wantedHz) + " Hz requested) – the GPU may not drive this combination";
+	return "Windows kept " + c.name + " at " + std::to_string(c.actualWidth) + " × " + std::to_string(c.actualHeight) + " (" + std::to_string(c.width) + " × " + std::to_string(c.height) + " requested) – the GPU may not drive this combination";
+}
+static std::string targetKey(const DISPLAYCONFIG_PATH_INFO& p) { return std::to_string(p.targetInfo.adapterId.HighPart) + ":" + std::to_string(p.targetInfo.adapterId.LowPart) + ":" + std::to_string(p.targetInfo.id); }
+// Integer refresh rates the source can drive at this desktop size (current orientation), as Windows Settings offers them.
+static std::vector<int> frequencies(const std::wstring& gdi, int width, int height) {
+	std::vector<int> out; DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+	for (DWORD i = 0; !gdi.empty() && i < 10000 && EnumDisplaySettingsExW(gdi.c_str(), i, &mode, 0); ++i)
+		if (mode.dmBitsPerPel == 32 && int(mode.dmPelsWidth) == width && int(mode.dmPelsHeight) == height && mode.dmDisplayFrequency > 1) out.push_back(int(mode.dmDisplayFrequency));
+	return out;
+}
+// Clone-group displays share one GDI source, so ChangeDisplaySettingsEx cannot address one of them. Re-apply the active
+// configuration with every other target's exact timing pinned and only these targets asking for their own refresh.
+static LONG retargetRefresh(const std::map<std::string, Mode>& targets) {
+	for (int attempt = 0; attempt < 8; ++attempt) {
+		UINT32 np = 0, nm = 0; checkWin(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm), "Size display configuration");
+		std::vector<DISPLAYCONFIG_PATH_INFO> paths(np); std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
+		auto r = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr);
+		if (r == ERROR_INSUFFICIENT_BUFFER) continue; checkWin(r, "Read display configuration"); paths.resize(np); modes.resize(nm);
+		std::vector<DISPLAYCONFIG_MODE_INFO> kept; std::map<UINT32, UINT32> moved;
+		auto keep = [&](UINT32 index) -> UINT32 {
+			if (index == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || index >= modes.size()) return DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+			if (auto i = moved.find(index); i != moved.end()) return i->second;
+			kept.push_back(modes[index]); return moved[index] = static_cast<UINT32>(kept.size() - 1);
+		};
+		for (auto& p : paths) {
+			p.sourceInfo.modeInfoIdx = keep(p.sourceInfo.modeInfoIdx);
+			auto wanted = targets.find(targetKey(p));
+			if (wanted == targets.end()) { p.targetInfo.modeInfoIdx = keep(p.targetInfo.modeInfoIdx); continue; }
+			p.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+			p.targetInfo.refreshRate = {static_cast<UINT32>(wanted->second.numerator), static_cast<UINT32>(wanted->second.denominator)};
+			if (p.targetInfo.scanLineOrdering == DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED) p.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+		}
+		const UINT32 flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+		auto valid = SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(), static_cast<UINT32>(kept.size()), kept.data(), flags | SDC_VALIDATE);
+		if (valid != ERROR_SUCCESS) return valid;
+		return SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(), static_cast<UINT32>(kept.size()), kept.data(), flags | SDC_APPLY | SDC_SAVE_TO_DATABASE);
+	}
+	return ERROR_INSUFFICIENT_BUFFER;
+}
+// The topology call treats refresh as a hint, so the driver can keep the rate its database holds for that topology.
+// Read back each display and correct any whose size or refresh is off, then re-read; at most two correction stages.
+static void correctModes(const std::vector<Display>& wanted, bool stepwise) {
+	for (int stage = 0;; ++stage) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(400));
+		auto q = queryPaths();
+		auto fixes = modeCorrections(wanted, readDisplays(q, false).displays);
+		if (fixes.empty()) return;
+		if (stage == 2) throw std::runtime_error(keptModeError(fixes.front()));
+		std::string refused;
+		std::map<std::string, Mode> clones;
+		bool commit = false;
+		for (const auto& c : fixes) {
+			auto route = std::find_if(q.routes.begin(), q.routes.end(), [&](const Route& r) { return r.id == c.id && (r.path.flags & DISPLAYCONFIG_PATH_ACTIVE); });
+			if (route == q.routes.end()) continue;
+			if (c.shared && c.refresh) clones[targetKey(route->path)] = c.wanted;
+			if (c.mirror || (!c.size && c.shared)) continue;
+			DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+			mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION;
+			mode.dmPelsWidth = static_cast<DWORD>(c.width); mode.dmPelsHeight = static_cast<DWORD>(c.height);
+			mode.dmPosition = {c.x, c.y};
+			// A clone root's source frequency would also drive its clone targets; those are retargeted separately.
+			if (c.wantedHz > 0 && !c.shared) {
+				mode.dmDisplayFrequency = static_cast<DWORD>(nearestFrequency(frequencies(route->gdi, c.width, c.height), c.wantedHz));
+				mode.dmFields |= DM_DISPLAYFREQUENCY;
+			}
+			auto result = ChangeDisplaySettingsExW(route->gdi.c_str(), &mode, nullptr, CDS_UPDATEREGISTRY | (stepwise ? 0 : CDS_NORESET), nullptr);
+			if (result != DISP_CHANGE_SUCCESSFUL) {
+				if (refused.empty()) refused = "Windows refused " + std::to_string(c.width) + " × " + std::to_string(c.height) + ((mode.dmFields & DM_DISPLAYFREQUENCY) ? " at " + std::to_string(mode.dmDisplayFrequency) + " Hz" : std::string()) + " for " + c.name + " (" + dispChangeName(result) + ") – the GPU may not drive this combination";
+			} else if (!stepwise) commit = true;
+		}
+		// One commit applies every staged mode together, so positions and clone groups change at once.
+		if (commit) {
+			auto result = ChangeDisplaySettingsExW(nullptr, nullptr, nullptr, 0, nullptr);
+			if (result != DISP_CHANGE_SUCCESSFUL && refused.empty()) refused = "Windows could not apply the corrected display modes (" + dispChangeName(result) + ")";
+		}
+		if (!clones.empty()) {
+			auto result = retargetRefresh(clones);
+			if (result != ERROR_SUCCESS && refused.empty()) {
+				auto first = std::find_if(fixes.begin(), fixes.end(), [](const ModeCorrection& c) { return c.shared && c.refresh; });
+				refused = keptModeError(*first) + " (" + systemError(static_cast<DWORD>(result)) + ")";
+			}
+		}
+		if (!refused.empty()) throw std::runtime_error(refused);
+	}
+}
+void WindowsBackend::apply(const std::vector<Display>& ds, bool restore, ApplyStrategy strategy) {
 	auto q = queryPaths();
 	auto hardware = readDisplays(q, false);
-	auto plan = planLayout(ds, hardware, q.routes, restore);
+	auto plan = planLayout(ds, hardware, q.routes, restore, strategy != ApplyStrategy::saved);
 	const UINT32 flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
 	auto validation = SetDisplayConfig(static_cast<UINT32>(plan.paths.size()), plan.paths.data(), static_cast<UINT32>(plan.modes.size()), plan.modes.data(), flags | SDC_VALIDATE);
 	if (validation == ERROR_ACCESS_DENIED) throw std::runtime_error("Windows denied display control in this session. Open DisplayMind from the Windows desktop to apply layouts.");
 	checkWin(validation, "Windows rejected this display arrangement");
 	checkWin(SetDisplayConfig(static_cast<UINT32>(plan.paths.size()), plan.paths.data(), static_cast<UINT32>(plan.modes.size()), plan.modes.data(), flags | SDC_APPLY | SDC_SAVE_TO_DATABASE), "Apply display arrangement");
+	correctModes(restore ? ds : layoutWithExtraDisplays(ds, hardware.displays), strategy == ApplyStrategy::stepwise);
 }
 // Windows exposes endpoint enumeration publicly, but default-endpoint selection
 // still uses the OS PolicyConfig COM interface. Keep its ABI isolated here.

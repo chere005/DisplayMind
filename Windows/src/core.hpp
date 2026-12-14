@@ -92,6 +92,9 @@ std::string arrangementIssue(const std::vector<Display>& displays);
 std::optional<std::pair<int, int>> snappedPosition(const std::vector<Display>& displays, const std::string& moving, int x, int y);
 std::vector<Display> layoutWithExtraDisplays(const std::vector<Display>& wanted, const std::vector<Display>& current);
 std::map<std::string, std::string> reconnectMonitors(Settings& settings, const Hardware& hardware);
+// Swaps a preset with its previous (delta < 0) or next (delta > 0) neighbour in the same folder, skipping presets
+// the optional filter hides. Returns false at either end of the folder or for an unknown preset.
+bool movePreset(Settings& settings, const std::string& id, int delta, const std::function<bool(const Preset&)>& visible = {});
 bool includesDisplays(const Preset& preset, const std::set<std::string>& ids, bool all);
 void makeMain(std::vector<Display>& displays, const std::string& id);
 std::string unavailable(const Preset& preset, const Hardware& hardware);
@@ -115,11 +118,16 @@ Display decodeDisplay(const Json& j);
 Settings decodeSettings(const Json& j);
 Settings demoSettings();
 Hardware demoHardware();
+// How a backend reaches a layout. Each retry uses a different route so a driver that refused one is not sent it again:
+// saved asks for each display's saved refresh with the topology, driverPreferred lets the driver choose the timing
+// for the topology and then corrects the modes, stepwise does the same but commits each display's mode on its own.
+enum class ApplyStrategy { saved, driverPreferred, stepwise };
+ApplyStrategy applyStrategyForAttempt(int attempt);
 struct Backend {
 	virtual ~Backend() = default;
 	virtual Hardware read() = 0;
 	virtual std::vector<Display> readLayout() { return read().displays; }
-	virtual void apply(const std::vector<Display>& layout, bool restore = false) = 0;
+	virtual void apply(const std::vector<Display>& layout, bool restore = false, ApplyStrategy strategy = ApplyStrategy::saved) = 0;
 	virtual std::string setAudio(const Audio& selection, bool protectBluetooth = true) = 0;
 	virtual std::string restoreAudio(const Audio& selection, const std::vector<Audio>& roles) = 0;
 	virtual void connect(const std::string& receiver, const std::string& display) = 0;
@@ -133,8 +141,9 @@ public:
 	std::string audioFailure;
 	std::map<std::string,Display> wirelessReceivers;
 	std::vector<std::string> wirelessCalls;
+	std::vector<ApplyStrategy> strategies;
 	Hardware read() override { return hardware; }
-	void apply(const std::vector<Display>& layout, bool = false) override;
+	void apply(const std::vector<Display>& layout, bool restore = false, ApplyStrategy strategy = ApplyStrategy::saved) override;
 	std::string setAudio(const Audio& selection, bool protectBluetooth = true) override;
 	std::string restoreAudio(const Audio& selection, const std::vector<Audio>& roles) override;
 	void connect(const std::string& receiver, const std::string& display) override;

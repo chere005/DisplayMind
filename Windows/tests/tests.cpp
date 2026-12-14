@@ -212,6 +212,22 @@ static void layoutTests(Tests& t) {
 		expect(result.back().enabled && result.back().mirror.empty());
 		validate(result);
 	});
+	t.test("preset move swaps within its folder and stops at the ends",[]{
+		auto s=demoSettings(); s.folders={{"fixture:work","Work"}}; s.presets[1].folder="fixture:work";
+		auto extra=s.presets[2]; extra.id="fixture:extra"; extra.folder="fixture:work"; s.presets.push_back(extra);
+		auto order=[&]{ std::vector<std::string> ids; for (const auto& p:s.presets) ids.push_back(p.id); return ids; };
+		// Ungrouped: desk, laptop; Work: present, extra.
+		expect(movePreset(s,"fixture:desk",1) && order()==std::vector<std::string>{"fixture:laptop","fixture:present","fixture:desk","fixture:extra"},"Ungrouped move crossed into the folder");
+		expect(!movePreset(s,"fixture:desk",1) && !movePreset(s,"fixture:laptop",-1),"Moved past the end of Ungrouped");
+		expect(movePreset(s,"fixture:extra",-1) && order()==std::vector<std::string>{"fixture:laptop","fixture:extra","fixture:desk","fixture:present"},"Folder move did not swap with its folder neighbour");
+		expect(!movePreset(s,"fixture:extra",-1) && !movePreset(s,"fixture:present",1) && !movePreset(s,"missing",1) && !movePreset(s,"fixture:desk",0));
+		validate(s);
+	});
+	t.test("preset move skips presets the list filter hides",[]{
+		auto s=demoSettings(); auto hidden=[](const Preset& p){ return p.id!="fixture:present"; };
+		expect(movePreset(s,"fixture:desk",1,hidden) && s.presets[2].id=="fixture:desk" && s.presets[0].id=="fixture:laptop" && s.presets[1].id=="fixture:present");
+		expect(!movePreset(s,"fixture:desk",1,hidden));
+	});
 	t.test("layout required missing display blocks",[]{ auto h=demoHardware(); auto p=demoSettings().presets[0]; h.displays.pop_back(); expect(!unavailable(p,h).empty()); });
 	t.test("layout offline saved wireless can connect",[]{ auto h=demoHardware(); auto p=demoSettings().presets[0]; p.receiver="Living room"; p.wirelessDisplay=p.displays.back().id; p.displays.back().wireless=true; h.displays.pop_back(); validate(p); expect(unavailable(p,h).empty()); });
 	t.test("planner assigns distinct sources and primary path first",[]{ auto h=demoHardware(); auto p=planLayout({h.displays[0],h.displays[1]},h,{route(h.displays[0].id,0,10),route(h.displays[1].id,1,11),route(h.displays[2].id,2,12)},false); expect(p.paths.size()==3 && p.modes.size()==3 && p.paths[0].targetInfo.id==10); });
@@ -222,6 +238,56 @@ static void layoutTests(Tests& t) {
 	t.test("planner keeps extra primary usable at right edge",[]{ auto h=demoHardware(); auto ds=std::vector<Display>{h.displays[1]}; ds[0].x=0; ds[0].y=0; auto p=planLayout(ds,h,{route(h.displays[0].id,0,10),route(h.displays[1].id,1,11),route(h.displays[2].id,2,12)},false); expect(p.paths.size()==3); int primary=0; for(auto m:p.modes) if(!m.sourceMode.position.x && !m.sourceMode.position.y) ++primary; expect(primary==1); });
 	t.test("planner restoration removes post-snapshot extra paths",[]{ auto h=demoHardware(); auto ds=std::vector<Display>{h.displays[0]}; auto p=planLayout(ds,h,{route(h.displays[0].id,0,10),route(h.displays[1].id,1,11)},true); expect(p.paths.size()==1); });
 	t.test("planner explicit refresh supplies concrete scan-line order",[]{ auto h=demoHardware(); h.displays.resize(1); auto p=planLayout(h.displays,h,{route(h.displays[0].id,0,10)},true); expect(p.paths[0].targetInfo.refreshRate.Numerator==60 && p.paths[0].targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE); });
+	t.test("planner gives each mirror target its own saved refresh and the root's resolution",[]{
+		auto h=demoHardware(); h.displays.resize(2); auto ds=h.displays;
+		ds[0].mode={2560,1440,144,1}; ds[1].mirror=ds[0].id; ds[1].mode={1920,1080,60,1};
+		auto p=planLayout(ds,h,{route(ds[0].id,0,10),route(ds[1].id,0,11)},true);
+		expect(p.paths.size()==2 && p.modes.size()==1 && p.modes[0].sourceMode.width==2560 && p.modes[0].sourceMode.height==1440,"Clone did not share the root source mode");
+		for (const auto& path:p.paths) {
+			auto hz=path.targetInfo.id==10 ? 144u : 60u;
+			expect(path.targetInfo.refreshRate.Numerator==hz && path.targetInfo.refreshRate.Denominator==1 && path.targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE,"Target did not ask for its own refresh");
+		}
+	});
+	t.test("planner driver-preferred refresh asks every target for zero over zero",[]{
+		auto h=demoHardware(); h.displays.resize(2); auto ds=h.displays; ds[0].mode.numerator=144; ds[1].mirror=ds[0].id;
+		auto p=planLayout(ds,h,{route(ds[0].id,0,10),route(ds[1].id,0,11)},true,true);
+		for (const auto& path:p.paths) expect(!path.targetInfo.refreshRate.Numerator && !path.targetInfo.refreshRate.Denominator && path.targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED,"Driver-preferred plan kept an explicit refresh");
+		expect(p.modes[0].sourceMode.width==2560 && p.modes[0].sourceMode.position.x==0,"Driver-preferred plan changed resolution or position");
+	});
+	t.test("mode fix-up picks the nearest enumerated integer frequency",[]{
+		expect(nearestFrequency({60,120,144,165},143.998)==144);
+		expect(nearestFrequency({60,75,144},59.94)==60);
+		expect(nearestFrequency({60,120},90)==120,"A tie prefers the higher rate");
+		expect(nearestFrequency({0,1,60},144)==60,"Hardware-default entries are not rates");
+		expect(nearestFrequency({},143.6)==144,"An empty list falls back to the rounded rate");
+	});
+	t.test("mode fix-up finds displays Windows left at another refresh or size",[]{
+		auto wanted=demoHardware().displays; wanted[0].mode={2560,1440,144,1}; wanted[2].mode.numerator=0;
+		auto actual=wanted; actual[0].mode={2560,1440,60,1}; actual[1].mode.numerator=59940; actual[1].mode.denominator=1000; actual[2].mode={1280,720,60,1};
+		auto fixes=modeCorrections(wanted,actual);
+		expect(fixes.size()==2 && fixes[0].id==wanted[0].id && fixes[0].refresh && !fixes[0].size && fixes[0].wantedHz==144 && fixes[0].actualHz==60,"Refresh off by more than 1 Hz was not found");
+		expect(fixes[1].id==wanted[2].id && fixes[1].size && !fixes[1].refresh && fixes[1].width==1920 && fixes[1].x==400 && fixes[1].y==1440,"Size correction lost the wanted size or position");
+		actual[0].mode={2560,1440,143998,1000}; actual[2]=wanted[2]; expect(modeCorrections(wanted,actual).empty(),"143.998 Hz should satisfy 144 Hz");
+	});
+	t.test("mode fix-up checks a mirror's own refresh and never its size",[]{
+		auto wanted=demoSettings().presets[1].displays; wanted[0].mode={2560,1440,144,1}; wanted[1].mode={1920,1080,60,1};
+		auto actual=wanted; actual[1].mode={2560,1440,144,1};
+		auto fixes=modeCorrections(wanted,actual);
+		expect(fixes.size()==1 && fixes[0].mirror && fixes[0].shared && fixes[0].refresh && !fixes[0].size && fixes[0].wanted.numerator==60,"Mirror refresh was not corrected on its own");
+		actual[1].mode={2560,1440,60,1}; actual[0].mode.numerator=60;
+		fixes=modeCorrections(wanted,actual);
+		expect(fixes.size()==1 && fixes[0].id==wanted[0].id && fixes[0].shared && !fixes[0].mirror,"Clone root is not marked as sharing its source");
+	});
+	t.test("mode fix-up skips wireless, disabled and missing displays",[]{
+		auto wanted=demoHardware().displays; for (auto& d:wanted) d.mode.numerator=144; wanted[1].wireless=true; wanted[2].enabled=false;
+		auto actual=demoHardware().displays; actual.erase(actual.begin());
+		expect(modeCorrections(wanted,actual).empty());
+	});
+	t.test("mode fix-up errors name the display and both rates",[]{
+		ModeCorrection c; c.name="AMZ"; c.refresh=true; c.wantedHz=144; c.actualHz=60;
+		expect(keptModeError(c)=="Windows kept AMZ at 60 Hz (144 Hz requested) – the GPU may not drive this combination",keptModeError(c));
+		expect(hzText(59.94)=="59.9" && hzText(143.998)=="144" && dispChangeName(DISP_CHANGE_BADMODE)=="DISP_CHANGE_BADMODE");
+	});
 	t.test("planner automatic refresh uses zero over zero and unspecified order",[]{ auto h=demoHardware(); h.displays.resize(1); h.displays[0].mode.numerator=0; auto p=planLayout(h.displays,h,{route(h.displays[0].id,0,10)},true); expect(!p.paths[0].targetInfo.refreshRate.Numerator && !p.paths[0].targetInfo.refreshRate.Denominator && p.paths[0].targetInfo.scanLineOrdering==DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED); });
 }
 static void ruleTests(Tests& t) {
@@ -277,6 +343,8 @@ static void recoveryTests(Tests& t) {
 	t.test("watchdog refuses live journal in fixture mode",[]{ auto dir=temp(); auto j=journal(); j.fixture=false; Recovery r(dir); r.begin(j); rejects([&]{r.watch(true);}); expect(fs::exists(r.journalPath())); });
 	t.test("apply unchanged layout avoids display writes and watchdog",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; auto p=demoSettings().presets[0]; auto outcome=applyPreset(b,r,p,true,{p}); expect(outcome.id.empty() && b.writes==0 && !r.pending()); });
 	t.test("apply retries rejected driver calls then verifies",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; b.fails=2; auto p=demoSettings().presets[0]; p.displays[1].rotation=270; auto outcome=applyPreset(b,r,p,true,{p}); expect(b.writes==3 && r.pending()->state=="verified"); r.keep(outcome.id); });
+	t.test("apply retries with a different strategy each time",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; b.fails=2; auto p=demoSettings().presets[0]; p.displays[1].rotation=270; auto outcome=applyPreset(b,r,p,true,{p}); expect(b.strategies==std::vector<ApplyStrategy>{ApplyStrategy::saved,ApplyStrategy::driverPreferred,ApplyStrategy::stepwise}); r.keep(outcome.id); });
+	t.test("rollback retries with a different strategy each time",[]{ auto dir=temp(); Recovery r(dir); auto j=journal(); j.deadline=utcMillis()-1; r.begin(j); FixtureBackend b; b.hardware.displays[1].rotation=270; b.fails=1; expect(runWatchdog(dir,true,&b)==0); expect(b.strategies==std::vector<ApplyStrategy>{ApplyStrategy::saved,ApplyStrategy::driverPreferred}); });
 	t.test("apply retries an accepted but incorrect layout",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; b.wrongReads=1; auto p=demoSettings().presets[0]; p.displays[1].rotation=270; auto outcome=applyPreset(b,r,p,true,{p}); expect(b.writes==2); r.keep(outcome.id); });
 	t.test("apply failure requests independent rollback",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; b.fails=3; auto p=demoSettings().presets[0]; p.displays[1].rotation=270; rejects([&]{ applyPreset(b,r,p,true,{p}); }); auto result=resultOf(dir); expect(!result.flag("kept") && result.str("error").empty()); });
 	t.test("apply captures only overwritten audio sides",[]{ auto dir=temp(); Recovery r(dir); FixtureBackend b; auto p=demoSettings().presets[0]; p.displays[1].rotation=270; p.audio.input.clear(); auto outcome=applyPreset(b,r,p,true,{p}); auto j=r.pending(); expect(j->audio.input.empty() && j->audio.output==b.hardware.audio.output); r.keep(outcome.id); });

@@ -31,7 +31,7 @@ enum Control {
 	C_RENAME = 200, C_DUPLICATE, C_DELETE, C_QUIT, C_DISMISS, C_DIAGNOSTICS, C_SHOW, C_SYSTEM_DISPLAY, C_SYSTEM_SOUND,
 	C_TAB_DISPLAY = 350, C_TAB_SOUND, C_TAB_WIRELESS, C_RETRY_RECOVERY, C_ERROR_DETAILS,
 	C_FILTER, C_FILTER_DISPLAYS, C_FILTER_MODE, C_CLEAR_FILTER, C_ADD_FOLDER, C_INLINE_NAME, C_INLINE_SAVE, C_INLINE_CANCEL,
-	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_FOLDER_TRAY, C_UPDATE_CHECK, C_UPDATE_INSTALL, C_UPDATE_AUTO, C_UPDATE_BUTTON, C_MOVE_PRESET = 2000
+	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_FOLDER_TRAY, C_UPDATE_CHECK, C_UPDATE_INSTALL, C_UPDATE_AUTO, C_UPDATE_BUTTON, C_PRESET_UP, C_PRESET_DOWN, C_MOVE_PRESET = 2000
 };
 enum class Page { presets, rules, editor, ruleEditor };
 enum class NameTarget { none, preset, newFolder, folder };
@@ -282,6 +282,20 @@ public:
 	void saveName();
 	void menu(bool trayMenu = false, const std::string& folderId = {});
 	std::vector<MenuEntry> trayEntries() const;
+	// Moves the selected preset within its folder as the sidebar shows it (display filter respected).
+	bool moveSelected(int delta, bool dryRun) {
+		if (!selectedPreset() || readOnly || locked()) return false;
+		auto next = settings;
+		if (!movePreset(next, selected, delta, [&](const Preset& p) { return includesDisplays(p, displayFilter, matchAll); })) return false;
+		if (!dryRun) { persist(std::move(next)); build(); if (auto list = ctl(C_PRESETS)) SetFocus(list); }
+		return true;
+	}
+	// Alt+Up / Alt+Down in the preset list reorder; Alt+arrow arrives as WM_SYSKEYDOWN.
+	bool sidebarKey(HWND focus, UINT message, WPARAM key) {
+		if (message != WM_SYSKEYDOWN || !focus || focus != ctl(C_PRESETS) || (key != VK_UP && key != VK_DOWN)) return false;
+		command(key == VK_UP ? C_PRESET_UP : C_PRESET_DOWN, 0);
+		return true;
+	}
 	void show() { ShowWindow(hwnd,SW_RESTORE); SetForegroundWindow(hwnd); }
 	ConnectionGate gate;
 	static LRESULT CALLBACK procedure(HWND w, UINT m, WPARAM a, LPARAM b);
@@ -879,6 +893,8 @@ void Window::menu(bool trayMenu, const std::string& folderId) {
 				}
 				AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(folders), L"Move to folder");
 			}
+			AppendMenuW(menu, MF_STRING | (moveSelected(-1, true) ? 0 : MF_GRAYED), C_PRESET_UP, L"Move up\tAlt+Up");
+			AppendMenuW(menu, MF_STRING | (moveSelected(1, true) ? 0 : MF_GRAYED), C_PRESET_DOWN, L"Move down\tAlt+Down");
 			AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 		}
 		AppendMenuW(menu, MF_STRING, C_SYSTEM_DISPLAY, L"Windows display settings");
@@ -946,6 +962,7 @@ void Window::command(int id, int code) {
 			} else { selected = row.id; page = Page::presets; scroll = 0; build(); }
 		}
 		else if (id==C_PRESETS && code==LBN_DBLCLK) command(C_RENAME,0);
+		else if (id==C_PRESET_UP || id==C_PRESET_DOWN) moveSelected(id==C_PRESET_UP ? -1 : 1, false);
 		else if (id==C_FILTER) { filterOpen = !filterOpen; build(); }
 		else if (id==C_FILTER_MODE && code==CBN_SELCHANGE) { matchAll = selection(id) == 0; populateSidebar(); }
 		else if (id==C_CLEAR_FILTER) { displayFilter.clear(); build(); }
@@ -1329,6 +1346,7 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 	if (!preview) { app.gate.reset(); SetTimer(window,ID_ATTENTION,250,nullptr); }
 	MSG msg{};
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+		if (app.sidebarKey(GetFocus(), msg.message, msg.wParam)) continue;
 		if (msg.message == WM_KEYDOWN) {
 			auto focus = GetFocus();
 			if (focus && focus == app.ctl(C_INLINE_NAME) && (msg.wParam == VK_RETURN || msg.wParam == VK_ESCAPE)) {

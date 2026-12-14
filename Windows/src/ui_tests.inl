@@ -175,5 +175,24 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		expect(app.draftRule.absent.back().id == "display:fixture:dock-next" && app.selectedCondition == "display:fixture:dock-next", "Unsaved rule retained its disconnected identity");
 		app.command(C_CANCEL, 0);
 	});
+	test("native preset reorder keeps the selection and drives the tray order", [&] {
+		app.settings = demoSettings(); app.displayFilter.clear(); app.page = Page::presets;
+		app.selected = app.settings.presets[0].id; app.build();
+		auto rowOf = [&](const std::string& id) { for (size_t i = 0; i < app.sidebarRows.size(); ++i) if (!app.sidebarRows[i].heading && app.sidebarRows[i].id == id) return int(i); return -1; };
+		auto trayNames = [&] { std::vector<std::wstring> names; for (const auto& e : app.trayEntries()) if (e.kind == MenuEntry::Kind::item && e.id >= 1000 && e.id < 2000) names.push_back(e.text); return names; };
+		auto moved = app.selected;
+		expect(!app.moveSelected(-1, true) && app.moveSelected(1, true), "Move up/down availability is wrong at the top");
+		app.command(C_PRESET_DOWN, MenuCommand);
+		expect(app.settings.presets[1].id == moved && app.selected == moved, "Move down did not reorder or lost the selection");
+		expect(int(SendMessageW(app.ctl(C_PRESETS), LB_GETCURSEL, 0, 0)) == rowOf(moved) && rowOf(moved) == 1, "The list did not keep the moved preset selected");
+		expect(trayNames() == std::vector<std::wstring>{wide(app.settings.presets[0].name), wide(app.settings.presets[1].name), wide(app.settings.presets[2].name)}, "Tray menu did not follow the new order");
+		SetFocus(app.ctl(C_PRESETS));
+		expect(app.sidebarKey(app.ctl(C_PRESETS), WM_SYSKEYDOWN, VK_UP) && app.settings.presets[0].id == moved && app.selected == moved, "Alt+Up did not move the preset back");
+		expect(!app.sidebarKey(app.ctl(C_PRESETS), WM_KEYDOWN, VK_UP) && !app.sidebarKey(app.ctl(C_CAPTURE), WM_SYSKEYDOWN, VK_UP), "Plain arrows or other controls reordered presets");
+		app.settings.folders = {{"fixture:work", "Work"}}; app.settings.presets[1].folder = "fixture:work"; app.build();
+		expect(app.moveSelected(1, true) && app.settings.presets[1].folder == "fixture:work", "Setup");
+		app.command(C_PRESET_DOWN, MenuCommand);
+		expect(app.settings.presets[2].id == moved && app.settings.presets[1].folder == "fixture:work" && !app.moveSelected(1, true), "Move down crossed a folder boundary");
+	});
 	atomicWrite(report,Json(Json::Object{{"passed",int(results.size())-failed},{"failed",failed},{"results",results},{"fixtureBackendsOnly",true},{"liveDisplayWrites",0}}).dump()+"\n"); return failed ? 1 : 0;
 }
