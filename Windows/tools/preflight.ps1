@@ -16,6 +16,8 @@ if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -Tests }
 $app = Join-Path $root 'dist\DisplayMind.exe'
 # The portable Windows source archive omits the Mac and web artwork.
 if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $root) 'Resources\AppIcon.icns')) {
+	& node (Join-Path $PSScriptRoot 'check-colors.cjs')
+	if ($LASTEXITCODE -ne 0) { throw 'The native colors differ from palette/palette.json.' }
 	& node (Join-Path $PSScriptRoot 'make-icon.cjs') --check $app
 	if ($LASTEXITCODE -ne 0) { throw 'The Windows app icon does not match the current artwork.' }
 }

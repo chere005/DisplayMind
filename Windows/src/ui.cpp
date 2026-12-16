@@ -38,8 +38,8 @@ enum class NameTarget { none, preset, newFolder, folder };
 struct SidebarRow { std::string id; bool heading = false; };
 // One line of the tray menu. The real menu and the --tray-menu preview are both built from this list.
 struct MenuEntry { enum class Kind { item, separator, heading } kind = Kind::item; std::wstring text; int id = 0; bool checked = false, disabled = false; };
-struct Palette { COLORREF bg, side, card, border, text, secondary, accent, selection, button; };
-static Palette palette(bool dark) { return dark ? Palette{RGB(29,29,31), RGB(35,35,37), RGB(40,40,43), RGB(61,61,65), RGB(239,239,242), RGB(164,164,174), RGB(103,207,230), RGB(43,70,80), RGB(56,56,60)} : Palette{RGB(247,248,250), RGB(239,241,244), RGB(255,255,255), RGB(218,222,229), RGB(30,34,43), RGB(99,107,122), RGB(0,111,148), RGB(216,235,243), RGB(232,235,240)}; }
+using kit::Palette;
+using kit::palette;
 static bool systemDark() { DWORD value = 1, size = sizeof(value); RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size); return value == 0; }
 static std::wstring textOf(HWND w) { int n = GetWindowTextLengthW(w); std::wstring s(n + 1, 0); GetWindowTextW(w, s.data(), n + 1); s.resize(n); return s; }
 static Color color(COLORREF c, BYTE alpha = 255) { return Color(alpha, GetRValue(c), GetGValue(c), GetBValue(c)); }

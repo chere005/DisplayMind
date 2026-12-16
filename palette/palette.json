@@ -1,0 +1,35 @@
+{
+  "format": "agentsuite-palette",
+  "version": 1,
+  "roles": {
+    "background": {"light": "#f7f8fa", "dark": "#1d1d1f"},
+    "surface": {"light": "#ffffff", "dark": "#28282b"},
+    "border": {"light": "#dadee5", "dark": "#3d3d41"},
+    "text": {"light": "#1e222b", "dark": "#efeff2"},
+    "text-muted": {"light": "#636b7a", "dark": "#a4a4ae"},
+    "heading-1": {"light": "#1e222b", "dark": "#efeff2"},
+    "heading-2": {"light": "#1e222b", "dark": "#efeff2"},
+    "heading-3": {"light": "#1e222b", "dark": "#efeff2"},
+    "link": {"light": "#006f94", "dark": "#67cfe6"},
+    "accent": {"light": "#006f94", "dark": "#67cfe6"},
+    "code-text": {"light": "#1e222b", "dark": "#efeff2"},
+    "code-background": {"light": "#ffffff", "dark": "#28282b"},
+    "highlight-background": {"light": "#d8ebf3", "dark": "#2b4650"},
+    "selection-background": {"light": "#d8ebf3", "dark": "#2b4650"},
+    "sidebar": {"light": "#eff1f4", "dark": "#232325"},
+    "button": {"light": "#e8ebf0", "dark": "#38383c"},
+    "fill": {"light": "#2185a1", "dark": "#2185a1"},
+    "warning": {"light": "#a6370f", "dark": "#ffae8f"}
+  },
+  "colors": {
+    "black": {"light": "#1e222b", "dark": "#efeff2"},
+    "gray": {"light": "#535969", "dark": "#bbc1cc"},
+    "red": {"light": "#ae2221", "dark": "#ffa098"},
+    "orange": {"light": "#a6370f", "dark": "#ffae8f"},
+    "amber": {"light": "#754d00", "dark": "#f5c542"},
+    "green": {"light": "#156435", "dark": "#82e5ae"},
+    "blue": {"light": "#005579", "dark": "#85ddf1"},
+    "purple": {"light": "#7045a8", "dark": "#bfa1f2"},
+    "pink": {"light": "#9c245d", "dark": "#ffb4d5"}
+  }
+}
