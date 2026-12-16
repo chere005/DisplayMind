@@ -24,7 +24,18 @@ static void rejects(const std::function<void()>& body) { bool threw=false; try {
 static fs::path temp() { auto dir=fs::temp_directory_path()/L"DisplayMind-tests"/wide(newId()); fs::create_directories(dir); return dir; }
 static Journal journal() { Journal j; j.id=newId(); j.owner=GetCurrentProcessId(); j.ownerCreated=processCreation(j.owner); j.deadline=utcMillis()+10000; j.fixture=true; j.previous=demoHardware().displays; return j; }
 static Json resultOf(const fs::path& dir,int wait=6000) {
-	auto until=GetTickCount64()+wait; while (GetTickCount64()<until) { if (fs::exists(dir/L"recovery-result.json")) return Json::parse(readText(dir/L"recovery-result.json")); std::this_thread::sleep_for(std::chrono::milliseconds(20)); } throw std::runtime_error("Watchdog did not produce its result within the deadline");
+	const auto file = dir/L"recovery-result.json";
+	const auto until = GetTickCount64() + wait;
+	while (GetTickCount64() < until) {
+		if (fs::exists(file)) {
+			// The watchdog publishes its result before writing the fixture snapshot and
+			// closing the journal. Wait for the whole transaction before asserting on either.
+			Mutex lock(recoveryLockName(dir));
+			return Json::parse(readText(file));
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+	throw std::runtime_error("Watchdog did not produce its result within the deadline");
 }
 static Route route(std::string id,UINT32 source,UINT32 target,bool active=true) {
 	Route r; r.id=id; r.path.sourceInfo.adapterId={1,0}; r.path.sourceInfo.id=source; r.path.targetInfo.adapterId={1,0}; r.path.targetInfo.id=target; r.path.targetInfo.targetAvailable=TRUE; r.path.flags=active ? DISPLAYCONFIG_PATH_ACTIVE : 0; return r;
