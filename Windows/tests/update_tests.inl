@@ -8,6 +8,12 @@ static std::string releaseList(const std::vector<std::string>& releases) { std::
 static void write(const fs::path& path,const std::string& text) { atomicWrite(path,text); }
 static void updateTests(Tests& t) {
 	auto github=UpdateFeed::github();
+	t.test("tray and dialog previews offer the next Windows minor",[]{
+		auto offer = ReleaseUpdate::preview();
+		expect(isNewerVersion(offer.version, DM_VERSION_STRING));
+		expect(versionComponents(offer.version) == std::vector<int>{DM_MAJOR, DM_MINOR + 1, 0});
+		expect(offer.tag == "windows-v" + offer.version);
+	});
 	t.test("update versions need three exact numbers",[]{ expect(versionComponents("1.9.0")&&!versionComponents("1.9")&&!versionComponents("1.09.0")&&!versionComponents("1.9.0.1")&&!versionComponents("v1.9.0")&&!versionComponents("1.a.0")&&!versionComponents("")); expect(isNewerVersion("1.10.0","1.9.0")&&!isNewerVersion("1.9.0","1.9.0")&&!isNewerVersion("1.8.9","1.9.0")&&isNewerVersion("2.0.0","1.99.99")); });
 	t.test("update offers the newest windows release only",[=]{
 		auto list=releaseList({releaseJson("v9.0.0","9.0.0"),releaseJson("windows-v1.10.0","1.10.0"),releaseJson("windows-v1.9.0","1.9.0"),releaseJson("windows-v1.11.0","1.11.0",true),releaseJson("windows-v1.12.0","1.12.0",false,true)});

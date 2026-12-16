@@ -31,6 +31,13 @@ struct ReleaseUpdate {
 	std::string version, tag, notes;
 	std::wstring downloadUrl, checksumUrl;
 	std::string setupName() const { return "DisplayMind-Setup-" + version + "-x64.exe"; }
+	// Both offscreen previews offer the next minor, including on fixture builds.
+	static ReleaseUpdate preview() {
+		ReleaseUpdate offer;
+		offer.version = std::to_string(DM_MAJOR) + "." + std::to_string(DM_MINOR + 1) + ".0";
+		offer.tag = "windows-v" + offer.version;
+		return offer;
+	}
 	bool operator==(const ReleaseUpdate&) const = default;
 };
 struct ReleaseScan {
