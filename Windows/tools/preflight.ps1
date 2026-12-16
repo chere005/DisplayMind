@@ -12,6 +12,28 @@ function Invoke-NativeCheck {
 	if ($result.ExitCode -ne 0) { throw "Check failed ($($result.ExitCode)): $Program`n$($result.Output)" }
 }
 
+# PNG size varies with font smoothing. Check the rows of text in the tray
+# previews themselves, ignoring the border and the single-pixel dividers.
+function Assert-TrayPreview([string]$Path, [int]$MinimumRows) {
+	Add-Type -AssemblyName System.Drawing
+	$image = [System.Drawing.Bitmap]::new($Path)
+	try {
+		if ($image.Width -lt 286 -or $image.Height -lt 200) { throw "Undersized menu: $Path" }
+		$background = $image.GetPixel(25, 25).GetBrightness()
+		$rows = 0
+		$height = 0
+		for ($y = 25; $y -lt $image.Height - 25; $y++) {
+			$ink = 0
+			for ($x = 45; $x -lt $image.Width - 30; $x += 2) {
+				if ([Math]::Abs($image.GetPixel($x, $y).GetBrightness() - $background) -gt 0.25) { $ink++ }
+			}
+			if ($ink -ge 2) { $height++ } else { $height = 0 }
+			if ($height -eq 4) { $rows++ }
+		}
+		if ($rows -lt $MinimumRows) { throw "Only $rows text rows detected: $Path" }
+	} finally { $image.Dispose() }
+}
+
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -Tests }
 $app = Join-Path $root 'dist\DisplayMind.exe'
 # The portable Windows source archive omits the Mac and web artwork.
@@ -44,7 +66,10 @@ foreach ($theme in @('light','dark')) {
 		if ($screen.Count -gt 1) { $arguments += $screen[1..($screen.Count-1)] }
 		Invoke-NativeCheck -Program $app -Arguments $arguments -TimeoutMs 20000
 		$file = Get-Item -LiteralPath (Join-Path $artifacts $name)
-		if ($file.Length -lt 4000) { throw "Preview looks incomplete: $name" }
+		if ($screen[0] -eq 'tray-menu-flat') { Assert-TrayPreview $file.FullName 5 }
+		elseif ($screen[0] -eq 'tray-menu-folder-hidden') { Assert-TrayPreview $file.FullName 6 }
+		elseif ($screen[0] -eq 'tray-menu') { Assert-TrayPreview $file.FullName 12 }
+		elseif ($file.Length -lt 4000) { throw "Preview looks incomplete: $name" }
 		$rendered++
 	}
 }
