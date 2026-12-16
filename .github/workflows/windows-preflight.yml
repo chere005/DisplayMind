@@ -1,0 +1,86 @@
+name: DisplayMind Windows preflight
+
+on: workflow_dispatch
+
+permissions: {}
+concurrency:
+  group: ${{ github.triggering_actor != 'github-actions[bot]' && format('handoff-{0}', github.run_id) || 'displaymind-windows-preflight' }}
+  cancel-in-progress: false
+
+jobs:
+  handoff:
+    if: github.triggering_actor != 'github-actions[bot]' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch this branch as the bot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for delay in 5 10 20; do
+            if gh workflow run windows-preflight.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          exit 1
+
+  prepare:
+    if: github.triggering_actor == 'github-actions[bot]' && github.ref_type == 'branch'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - name: Build, run preflight, package and test installation and updates
+        shell: pwsh
+        run: ./Windows/tools/dtp.ps1 -PrepareOnly
+
+      - name: Stage verified packages and fixture previews in a new draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          function Invoke-GitHub {
+            $output = & gh @args
+            if ($LASTEXITCODE -ne 0) { throw "GitHub CLI failed with exit code $LASTEXITCODE." }
+            return $output
+          }
+          function Assert-Untagged {
+            $refs = Invoke-GitHub api "repos/$env:GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref'
+            if ($refs -contains "refs/tags/$tag") { throw "Tag $tag already exists." }
+          }
+          $version = (Get-Content Windows/artifacts/verification.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Windows version.' }
+          $tag = "windows-v$version"
+          Assert-Untagged
+          $tags = Invoke-GitHub api "repos/$env:GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name'
+          if ($tags -contains $tag) { throw "An existing release or draft already uses $tag." }
+
+          $setup = "Windows/dist/DisplayMind-Setup-$version-x64.exe"
+          $zip = "Windows/dist/DisplayMind-Windows-$version-x64.zip"
+          $files = @($setup, "$setup.sha256", $zip, "$zip.sha256")
+          foreach ($theme in 'light','dark') {
+            $files += "Windows/artifacts/tray-menu-$theme.png", "Windows/artifacts/update-available-$theme.png"
+          }
+          $names = (Get-Item -LiteralPath $files -ErrorAction Stop).Name
+          Invoke-GitHub release create $tag @files --draft --latest=false --target $env:GITHUB_SHA --title "DisplayMind for Windows $version" --notes "Preflight for $env:GITHUB_SHA"
+          $draft = Invoke-GitHub release view $tag --json 'isDraft,targetCommitish,assets' | ConvertFrom-Json
+          if (-not $draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA) { throw 'Unexpected draft target.' }
+          if (Compare-Object $names $draft.assets.name -CaseSensitive) { throw 'Unexpected draft assets.' }
+          Assert-Untagged
