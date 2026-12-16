@@ -49,6 +49,7 @@ with tempfile.TemporaryDirectory(prefix="DisplayMind-watchdog-") as temporary:
     fixtures.mkdir()
     shutil.copy2(root / "dist/DisplayMind.app/Contents/MacOS/DisplayMind", executable)
     shutil.copy2(root / "Resources/Info.plist", app / "Contents/Info.plist")
+    subprocess.run(["plutil", "-insert", "LSUIElement", "-bool", "YES", str(app / "Contents/Info.plist")], check=True)
     helper = executable.with_name("displayplacer")
     helper.write_text(f'''#!/bin/sh
 set -eu

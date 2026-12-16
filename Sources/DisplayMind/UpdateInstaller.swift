@@ -11,7 +11,7 @@ struct UpdateError: Error, Equatable, CustomStringConvertible {
 
 /// Installs a published release over this copy of DisplayMind, the way `tools/install.sh` updates an installed copy:
 /// download the disk image and its `.sha256`, compare them, copy the app out of the image next to the installed one,
-/// require the same Developer ID team, bundle id, the advertised (newer) version, Apple's notarization and Apple silicon
+/// require the same Developer ID team, bundle id, the advertised (newer) version, Apple's notarization and matching native
 /// code, refuse while a display change or restore is in flight, swap the bundles atomically, and put the old one back
 /// if the new one fails `--diagnostics`. No update key and no third-party framework: the Developer ID signature and
 /// notarization are the trust anchor, the checksum guards the download.
@@ -142,7 +142,7 @@ struct UpdateInstaller {
 		try FileManager.default.moveItem(at: file, to: destination)
 	}
 
-	/// `<64 hex digits>  DisplayMind-x.y.z.dmg`, as tools/dmg.sh writes it.
+	/// `<64 hex digits>  disk-image-filename`, as tools/dmg.sh writes it.
 	static func checkChecksum(of file: URL, against published: Data, name: String) throws {
 		let fields = String(decoding: published, as: UTF8.self).split(whereSeparator: \.isWhitespace).map(String.init)
 		let hexDigits = Set("0123456789abcdef")
@@ -242,16 +242,20 @@ struct UpdateInstaller {
 		}
 	}
 
-	/// Every executable in Contents/MacOS must be Apple silicon only.
-	static func checkArchitectures(of app: URL) throws {
+	/// Require both the app and its helper, built for the architecture running this updater.
+	static func checkArchitectures(of app: URL, expected: MacArchitecture = .current) throws {
 		let folder = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
 		let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
 		guard !files.isEmpty else { throw UpdateError("The update contains no executable.") }
 		for file in files {
 			let architectures = machOArchitectures(of: file)
-			guard architectures == ["arm64"] else {
-				throw UpdateError("\(file.lastPathComponent) in the update is \(architectures?.joined(separator: ", ") ?? "not a Mac executable"), not Apple silicon only.")
+			guard architectures == [expected.rawValue] else {
+				throw UpdateError("\(file.lastPathComponent) in the update is \(architectures?.joined(separator: ", ") ?? "not a Mac executable"), expected \(expected.rawValue).")
 			}
+		}
+		let names = Set(files.map(\.lastPathComponent))
+		guard names.isSuperset(of: ["DisplayMind", "displayplacer"]) else {
+			throw UpdateError("The update is missing DisplayMind or its display helper.")
 		}
 	}
 

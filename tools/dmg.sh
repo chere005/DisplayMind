@@ -1,11 +1,11 @@
 #!/bin/sh
 # Package dist/DisplayMind.app as a disk image another Mac opens without warnings:
-# Developer ID signed, notarized by Apple and stapled, for Apple silicon.
+# Developer ID signed, notarized by Apple and stapled, for Apple silicon and Intel Macs.
 #
-#   tools/dmg.sh                 build dist/DisplayMind-<version>.dmg (notarized)
-#   tools/dmg.sh --publish       ...and attach it to the GitHub release for the tag v<version>
-#   tools/dmg.sh --publish-only  attach the dmg already built and checked
-#   tools/dmg.sh --unnotarized   build dist/DisplayMind-<version>-unnotarized.dmg, for looking at the image only
+#   tools/dmg.sh                 build both notarized disk images
+#   tools/dmg.sh --publish       ...and attach them to the GitHub release for the tag v<version>
+#   tools/dmg.sh --publish-only  attach both images already built and checked
+#   tools/dmg.sh --unnotarized   build both images for inspection only
 #   --dry-run prints what notarizing and publishing would run.
 #
 # Notarization needs a notarytool keychain profile, which holds an Apple ID's app-specific password and so
@@ -13,7 +13,7 @@
 # The profile name is $DISPLAYMIND_NOTARY_PROFILE, else $APPLE_KEYCHAIN_PROFILE, else "DisplayMind".
 set -eu
 cd "$(dirname "$0")/.."
-APP=dist/DisplayMind.app
+. tools/mac-builds.sh
 PROFILE="${DISPLAYMIND_NOTARY_PROFILE:-${APPLE_KEYCHAIN_PROFILE:-DisplayMind}}"
 NOTARIZE=1
 PUBLISH=0
@@ -32,10 +32,12 @@ done
 die() { echo "dmg: $*" >&2; exit 1; }
 run() { if [ "$DRY" = 1 ]; then printf '+ %s\n' "$*"; else "$@"; fi; }
 
-test -d "$APP" || die 'build the app with tools/build.sh first'
-VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
+VERSION=$(cat VERSION)
 TAG="v$VERSION"
-if [ "$NOTARIZE" = 1 ]; then DMG="dist/DisplayMind-$VERSION.dmg"; else DMG="dist/DisplayMind-$VERSION-unnotarized.dmg"; fi
+SUFFIX=""
+if [ "$NOTARIZE" = 0 ]; then SUFFIX="-unnotarized"; fi
+SILICON="dist/DisplayMind-$VERSION$SUFFIX.dmg"
+INTEL="dist/DisplayMind-$VERSION-intel$SUFFIX.dmg"
 [ "$NOTARIZE" = 1 ] || [ "$PUBLISH" = 0 ] || die 'an image that is not notarized is never published'
 
 # Submit one file and wait. A rejection prints Apple's log, which names the file and the reason.
@@ -50,12 +52,14 @@ notarize() {
   }
 }
 
+# Run in a subshell so each image has a separate staging directory and cleanup.
+package_image() (
+ARCH=$1
+DMG=$2
+APP=$(mac_app "$ARCH")
+check_mac_app "$APP" "$ARCH"
+cmp Resources/Info.plist "$APP/Contents/Info.plist"
 if [ "$BUILD" = 1 ]; then
-  # What ships must target Apple silicon only and carry a real signature.
-  for BINARY in "$APP/Contents/MacOS/DisplayMind" "$APP/Contents/MacOS/displayplacer"; do
-    [ "$(lipo -archs "$BINARY")" = arm64 ] || die "$BINARY must contain only arm64; build with tools/build.sh release"
-  done
-  codesign --verify --deep --strict "$APP"
   case "$(codesign -dv "$APP" 2>&1)" in *Signature=adhoc*) die 'the app is ad hoc signed; a Developer ID Application identity is needed' ;; esac
   . tools/signing.sh
   [ "$SIGN_KIND" != "ad hoc" ] || die 'no Developer ID Application identity to sign the image with'
@@ -95,6 +99,12 @@ codesign --verify --strict "$DMG"
   hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$MOUNT" "$DMG" </dev/null
   trap 'hdiutil detach -quiet "$MOUNT" || hdiutil detach -quiet -force "$MOUNT"
         rmdir "$MOUNT" 2>/dev/null || true' EXIT
+  check_mac_app "$MOUNT/DisplayMind.app" "$ARCH"
+  cmp Resources/Info.plist "$MOUNT/DisplayMind.app/Contents/Info.plist"
+  if [ "$NOTARIZE" = 1 ] && [ "$DRY" = 0 ]; then
+    xcrun stapler validate -q "$MOUNT/DisplayMind.app" || die "missing notarization ticket on the app in $DMG"
+    spctl --assess --type execute "$MOUNT/DisplayMind.app" || die "Gatekeeper does not accept the app in $DMG"
+  fi
   RESOURCES="$MOUNT/DisplayMind.app/Contents/Resources"
   cmp LICENSE "$MOUNT/LICENSE.txt"
   cmp LICENSE "$RESOURCES/LICENSE"
@@ -104,11 +114,14 @@ if [ "$NOTARIZE" = 1 ] && [ "$DRY" = 0 ]; then
   # Gatekeeper's own verdict, as another Mac would reach it.
   xcrun stapler validate -q "$DMG" || die "$DMG has no notarization ticket stapled"
   spctl --assess --type open --context context:primary-signature "$DMG" || die "Gatekeeper does not accept $DMG"
-  spctl --assess --type execute "$APP" || die "Gatekeeper does not accept $APP"
 fi
 SUM=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
 printf '%s  %s\n' "$SUM" "$(basename "$DMG")" > "$DMG.sha256"
 printf 'dmg: %s (%s, sha256 %s)\n' "$DMG" "$(du -h "$DMG" | cut -f1 | tr -d ' ')" "$SUM"
+
+)
+package_image arm64 "$SILICON"
+package_image x86_64 "$INTEL"
 
 if [ "$PUBLISH" = 1 ]; then
   [ "$DRY" = 1 ] || git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || die "tag $TAG does not exist; release with tools/tdtp.sh"
@@ -116,14 +129,22 @@ if [ "$PUBLISH" = 1 ]; then
   PREVIOUS=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -v -x "$TAG" | head -1)
   NOTES=$(mktemp "${TMPDIR:-/tmp}/DisplayMind-notes.XXXXXX")
   {
-    printf 'Open the disk image and drag DisplayMind to Applications. macOS 13 or later, Apple silicon.\n\n'
-    if [ -n "$PREVIOUS" ]; then git log --format='- %s' "$PREVIOUS..$TAG" | grep -v -E '^- DisplayMind [0-9]+\.[0-9]+\.[0-9]+$' || true; fi
-    printf '\nSHA-256 `%s`\n' "$SUM"
+    printf 'DisplayMind supports Apple silicon and Intel Macs running macOS 13 or later. Open the disk image for your Mac and drag DisplayMind to Applications.\n\n'
+    printf '| Mac | Disk image | SHA-256 |\n|---|---|---|\n'
+    for IMAGE in "$SILICON" "$INTEL"; do
+      if [ "$IMAGE" = "$INTEL" ]; then MODEL=Intel; else MODEL='Apple silicon'; fi
+      printf '| %s | %s | `%s` |\n' "$MODEL" "$(basename "$IMAGE")" "$(cut -d' ' -f1 "$IMAGE.sha256")"
+    done
+    if [ -n "$PREVIOUS" ]; then
+      printf '\n'
+      git log --format='- %s' "$PREVIOUS..$TAG" -- Sources Tests Resources tools README.md || true
+    fi
   } > "$NOTES"
+  set -- "$SILICON" "$SILICON.sha256" "$INTEL" "$INTEL.sha256"
   if [ "$DRY" = 0 ] && gh release view "$TAG" >/dev/null 2>&1; then
-    run gh release upload "$TAG" "$DMG" "$DMG.sha256" --clobber
+    run gh release upload "$TAG" "$@" --clobber
   else
-    run gh release create "$TAG" "$DMG" "$DMG.sha256" --verify-tag --title "DisplayMind $VERSION" --notes-file "$NOTES"
+    run gh release create "$TAG" "$@" --verify-tag --title "DisplayMind $VERSION" --notes-file "$NOTES"
   fi
   rm -f "$NOTES"
   [ "$DRY" = 1 ] || printf 'dmg: published with release %s\n' "$TAG"

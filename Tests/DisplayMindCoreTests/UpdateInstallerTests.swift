@@ -186,6 +186,18 @@ final class UpdateInstallerTests: XCTestCase {
 
 		let app = try makeApp(at: root.appendingPathComponent("Script.app"), version: "1.1.0")
 		XCTAssertThrowsError(try UpdateInstaller.checkArchitectures(of: app)) { XCTAssertTrue("\($0)".contains("not a Mac executable")) }
+
+		let main = app.appendingPathComponent("Contents/MacOS/DisplayMind")
+		let helper = app.appendingPathComponent("Contents/MacOS/displayplacer")
+		for (architecture, matching, wrong) in [(MacArchitecture.arm64, thinArm64, thinIntel), (.x86_64, thinIntel, thinArm64)] {
+			try Data(matching).write(to: main)
+			try Data(matching).write(to: helper)
+			XCTAssertNoThrow(try UpdateInstaller.checkArchitectures(of: app, expected: architecture))
+			try Data(wrong).write(to: helper)
+			XCTAssertThrowsError(try UpdateInstaller.checkArchitectures(of: app, expected: architecture))
+			try FileManager.default.removeItem(at: helper)
+			XCTAssertThrowsError(try UpdateInstaller.checkArchitectures(of: app, expected: architecture))
+		}
 	}
 
 	func testTheBundleMustBeThisAppAtTheAdvertisedNewerVersion() throws {

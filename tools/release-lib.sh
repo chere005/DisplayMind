@@ -138,8 +138,11 @@ $OTHER"
     run sh tools/preflight.sh
   else
     run sh tools/build.sh release
-    run dist/DisplayMind.app/Contents/MacOS/DisplayMind --diagnostics
+    . tools/heavy-lock.sh
+    run heavy_lock "DisplayMind diagnostics"
+    run sh tools/check-diagnostics.sh
     run python3 tools/check-watchdog.py
+    run heavy_unlock
   fi
 
   # --- signature: an ad hoc build must not ship (zero or several Developer ID identities make build.sh fall back)

@@ -28,6 +28,23 @@ struct UpdateFeed: Equatable {
 	func asset(tag: String, name: String) -> URL { downloadBase.appendingPathComponent(tag).appendingPathComponent(name) }
 }
 
+enum MacArchitecture: String {
+	case arm64, x86_64
+
+	#if arch(x86_64)
+	static let current = MacArchitecture.x86_64
+	#elseif arch(arm64)
+	static let current = MacArchitecture.arm64
+	#else
+	#error("Unsupported Mac architecture")
+	#endif
+
+	// Existing Apple silicon updaters require the original name and a thin arm64 app.
+	func diskImageName(version: String) -> String {
+		"DisplayMind-\(version)\(self == .x86_64 ? "-intel" : "").dmg"
+	}
+}
+
 struct ReleaseUpdate: Equatable {
 	let version: String
 	let tag: String
@@ -35,7 +52,7 @@ struct ReleaseUpdate: Equatable {
 	let downloadURL: URL
 	let checksumURL: URL
 
-	var diskImageName: String { "DisplayMind-\(version).dmg" }
+	var diskImageName: String { downloadURL.lastPathComponent }
 
 	private struct Release: Decodable {
 		struct Asset: Decodable {
@@ -52,7 +69,8 @@ struct ReleaseUpdate: Equatable {
 	/// The newest published `v<x.y.z>` release, when it is newer than `installedVersion` and carries an uploaded disk image
 	/// and checksum at the feed's own URLs. Other tags (`windows-v…`), drafts and prereleases are never offered.
 	/// `data` is the feed's release list; a single release object is accepted too.
-	static func available(in data: Data, installedVersion: String, feed: UpdateFeed = .github) throws -> ReleaseUpdate? {
+	static func available(in data: Data, installedVersion: String, feed: UpdateFeed = .github,
+	                      architecture: MacArchitecture = .current) throws -> ReleaseUpdate? {
 		let decoder = JSONDecoder()
 		decoder.keyDecodingStrategy = .convertFromSnakeCase
 		let releases: [Release]
@@ -67,7 +85,7 @@ struct ReleaseUpdate: Equatable {
 		      let current = components(of: installedVersion), current.lexicographicallyPrecedes(newest.version) else { return nil }
 		let release = newest.release
 		let version = String(release.tagName.dropFirst())
-		let image = "DisplayMind-\(version).dmg"
+		let image = architecture.diskImageName(version: version)
 		let url = feed.asset(tag: release.tagName, name: image)
 		let checksum = feed.asset(tag: release.tagName, name: image + ".sha256")
 		func uploaded(_ name: String, at url: URL) -> Bool {

@@ -8,7 +8,7 @@ final class UpdateCheckerTests: XCTestCase {
 
 	private func releaseObject(tag: String = "v0.20.0", image: String? = nil, checksum: Bool = true, downloadURL: String? = nil,
 	                           state: String = "uploaded", draft: Bool = false, prerelease: Bool = false) -> [String: Any] {
-		let name = image ?? "DisplayMind-\(tag.dropFirst()).dmg"
+		let name = image ?? MacArchitecture.current.diskImageName(version: String(tag.dropFirst()))
 		var assets = [asset(tag, name, state: state, url: downloadURL)]
 		if checksum { assets.append(asset(tag, name + ".sha256")) }
 		return ["tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": assets]
@@ -24,10 +24,32 @@ final class UpdateCheckerTests: XCTestCase {
 		let data = try release()
 		let update = try XCTUnwrap(ReleaseUpdate.available(in: data, installedVersion: "0.9.0"))
 		XCTAssertEqual(update.version, "0.20.0")
-		XCTAssertEqual(update.downloadURL.absoluteString, "https://github.com/chere005/DisplayMind/releases/download/v0.20.0/DisplayMind-0.20.0.dmg")
-		XCTAssertEqual(update.checksumURL.absoluteString, "https://github.com/chere005/DisplayMind/releases/download/v0.20.0/DisplayMind-0.20.0.dmg.sha256")
+		let name = MacArchitecture.current.diskImageName(version: update.version)
+		XCTAssertEqual(update.downloadURL.absoluteString, "https://github.com/chere005/DisplayMind/releases/download/v0.20.0/\(name)")
+		XCTAssertEqual(update.checksumURL.absoluteString, "https://github.com/chere005/DisplayMind/releases/download/v0.20.0/\(name).sha256")
 		XCTAssertNil(try ReleaseUpdate.available(in: data, installedVersion: "0.20.0"))
 		XCTAssertNil(try ReleaseUpdate.available(in: data, installedVersion: "0.21.0"))
+	}
+
+	func testMatchingDiskImageAndChecksumAreRequiredForEachMac() throws {
+		let tag = "v2.1.0"
+		let arm = "DisplayMind-2.1.0.dmg"
+		let intel = "DisplayMind-2.1.0-intel.dmg"
+		var both = releaseObject(tag: tag)
+		both["assets"] = [arm, intel].flatMap { [asset(tag, $0), asset(tag, $0 + ".sha256")] }
+		let data = try JSONSerialization.data(withJSONObject: both)
+		for (architecture, image, other) in [(MacArchitecture.arm64, arm, intel), (.x86_64, intel, arm)] {
+			let update = try XCTUnwrap(ReleaseUpdate.available(in: data, installedVersion: "2.0.0", architecture: architecture))
+			XCTAssertEqual(update.diskImageName, image)
+			XCTAssertEqual(update.downloadURL.lastPathComponent, image)
+			XCTAssertEqual(update.checksumURL.lastPathComponent, image + ".sha256")
+			let wrong = try release(tag: tag, image: other)
+			XCTAssertNil(try ReleaseUpdate.available(in: wrong, installedVersion: "2.0.0", architecture: architecture))
+			var partial = both
+			partial["assets"] = [asset(tag, image), asset(tag, other), asset(tag, other + ".sha256")]
+			let missing = try JSONSerialization.data(withJSONObject: partial)
+			XCTAssertNil(try ReleaseUpdate.available(in: missing, installedVersion: "2.0.0", architecture: architecture))
+		}
 	}
 
 	func testOnlyPublishedReleasesWithUploadedInstallerAndChecksumQualify() throws {
@@ -87,10 +109,7 @@ final class UpdateCheckerTests: XCTestCase {
 
 	func testFeedResponsesFromAFixtureServer() async throws {
 		let feed = UpdateFeed.current(environment: ["DISPLAYMIND_UPDATE_FEED": "http://127.0.0.1:18100"])
-		let list = try JSONSerialization.data(withJSONObject: [[
-			"tag_name": "v1.1.0", "draft": false, "prerelease": false,
-			"assets": [["name": "DisplayMind-1.1.0.dmg", "state": "uploaded", "browser_download_url": "http://127.0.0.1:18100/download/v1.1.0/DisplayMind-1.1.0.dmg"],
-			           ["name": "DisplayMind-1.1.0.dmg.sha256", "state": "uploaded", "browser_download_url": "http://127.0.0.1:18100/download/v1.1.0/DisplayMind-1.1.0.dmg.sha256"]]]])
+		let list = try localList("1.1.0")
 		let session = FixtureServer.session(["/releases": .init(status: 200, body: list)])
 		let data = try await ReleaseFeed.fetch(feed, session: session)
 		XCTAssertEqual(try ReleaseUpdate.available(in: data, installedVersion: "1.0.0", feed: feed)?.version, "1.1.0")
@@ -110,11 +129,12 @@ final class UpdateCheckerTests: XCTestCase {
 	}
 
 	private func localList(_ version: String) throws -> Data {
-		let base = "http://127.0.0.1:18100/download/v\(version)/DisplayMind-\(version).dmg"
+		let name = MacArchitecture.current.diskImageName(version: version)
+		let base = "http://127.0.0.1:18100/download/v\(version)/\(name)"
 		return try JSONSerialization.data(withJSONObject: [[
 			"tag_name": "v\(version)", "draft": false, "prerelease": false,
-			"assets": [["name": "DisplayMind-\(version).dmg", "state": "uploaded", "browser_download_url": base],
-			           ["name": "DisplayMind-\(version).dmg.sha256", "state": "uploaded", "browser_download_url": base + ".sha256"]]]])
+			"assets": [["name": name, "state": "uploaded", "browser_download_url": base],
+			           ["name": name + ".sha256", "state": "uploaded", "browser_download_url": base + ".sha256"]]]])
 	}
 
 	@MainActor private func checker(presenting: Bool = false) -> UpdateChecker {
