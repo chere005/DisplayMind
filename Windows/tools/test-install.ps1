@@ -55,9 +55,9 @@ try {
 		Assert ((Get-FileHash -LiteralPath (Join-Path $r 'App\DisplayMind.exe')).Hash -eq $appHash) 'installed executable differs from the verified build'
 		Assert ((Get-Content -LiteralPath (Join-Path $r 'App\LICENSE') -Raw) -eq (Get-Content -LiteralPath (Join-Path (Split-Path -Parent $root) 'LICENSE') -Raw)) 'LICENSE differs'
 		Assert ((Get-Content -LiteralPath (Join-Path $r 'App\THIRD-PARTY-NOTICES.txt') -Raw) -match 'MIT License') 'notices missing'
-		Assert (Test-Path -LiteralPath (Join-Path $r 'StartMenu\DisplayMind.lnk')) 'Start menu shortcut missing'
+		Assert (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk')) 'Start menu shortcut missing'
 		$shell = New-Object -ComObject WScript.Shell
-		Assert ($shell.CreateShortcut((Join-Path $r 'StartMenu\DisplayMind.lnk')).TargetPath -eq (Join-Path $r 'App\DisplayMind.exe')) 'shortcut target is wrong'
+		Assert ($shell.CreateShortcut((Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk')).TargetPath -eq (Join-Path $r 'App\DisplayMind.exe')) 'shortcut target is wrong'
 		$key = Get-ItemProperty -LiteralPath ((Get-TestKey $r) + '\Uninstall\DisplayMind')
 		Assert ($key.DisplayName -eq 'DisplayMind' -and $key.DisplayVersion -eq $version -and $key.Publisher -eq 'Sean Cheren') 'uninstall identity is wrong'
 		Assert ($key.InstallLocation -eq (Join-Path $r 'App') -and $key.DisplayIcon -eq ((Join-Path $r 'App\DisplayMind.exe') + ',0')) 'uninstall paths are wrong'
@@ -79,8 +79,11 @@ try {
 		New-Item -Path $runKey -Force | Out-Null
 		$login = '"' + (Join-Path $appDir 'DisplayMind.exe') + '" --background'
 		Set-ItemProperty -LiteralPath $runKey -Name DisplayMind -Value $login
+		Write-Seed (Join-Path $r 'StartMenu\DisplayMind.lnk') 'old top-level shortcut'
 		$run = Invoke-Setup $r @('/S')
 		Assert ($run.ExitCode -eq 0) "exit $($run.ExitCode)"
+		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\DisplayMind.lnk'))) 'old top-level shortcut was not removed'
+		Assert (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk')) 'shortcut missing from the UtilityMind folder'
 		Assert ((Get-FileHash -LiteralPath (Join-Path $appDir 'DisplayMind.exe')).Hash -eq $appHash) 'executable was not replaced'
 		Assert ([System.IO.File]::ReadAllText((Join-Path $data 'settings.json')) -eq $sentinel -and [System.IO.File]::ReadAllText((Join-Path $data 'restoring-old.json')) -eq $sentinel) 'data was changed'
 		Assert ([System.IO.File]::ReadAllText((Join-Path $appDir 'previous-20260101-000000-aaaa\README.md')) -eq 'older') 'earlier backups were touched'
@@ -144,7 +147,7 @@ try {
 		$run = Invoke-Setup $r @('/UNINSTALL','/S') (Join-Path $r 'App\Uninstall.exe')
 		Assert ($run.ExitCode -eq 0) "exit $($run.ExitCode)"
 		Assert (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $r 'App')) } 25) 'the install folder was not removed'
-		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\DisplayMind.lnk'))) 'shortcut remains'
+		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk'))) 'shortcut remains'
 		Assert (-not (Test-Path -LiteralPath ((Get-TestKey $r) + '\Uninstall\DisplayMind'))) 'uninstall entry remains'
 		Assert ($null -eq (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).DisplayMind) 'Open at login value remains'
 		Assert ([System.IO.File]::ReadAllText((Join-Path $r 'Data\settings.json')) -eq $sentinel) 'uninstall deleted the data folder'

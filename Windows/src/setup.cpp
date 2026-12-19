@@ -38,13 +38,17 @@ struct Options {
 	std::wstring testRoot, previewPage;
 	fs::path renderTo;
 };
+constexpr const wchar_t* kStartMenuFolder = L"UtilityMind";
 struct Environment {
 	fs::path install, data, startMenu, log;
 	std::wstring uninstallKey, runKey;
 	bool test = false;
 	fs::path app() const { return install / L"DisplayMind.exe"; }
 	fs::path uninstaller() const { return install / L"Uninstall.exe"; }
-	fs::path shortcut() const { return startMenu / L"DisplayMind.lnk"; }
+	// Shortcuts live in the shared UtilityMind Start menu folder; the old top-level shortcut is removed on install and uninstall.
+	fs::path startMenuFolder() const { return startMenu / kStartMenuFolder; }
+	fs::path shortcut() const { return startMenuFolder() / L"DisplayMind.lnk"; }
+	fs::path legacyShortcut() const { return startMenu / L"DisplayMind.lnk"; }
 };
 struct Outcome { int code = kOk; std::wstring message; };
 struct Payload { const wchar_t* resource; const wchar_t* name; };
@@ -199,7 +203,7 @@ void registerUninstall(const Environment& e, DWORD sizeKb) {
 	RegCloseKey(key);
 }
 void makeShortcut(const Environment& e) {
-	std::error_code ec; fs::create_directories(e.startMenu, ec);
+	std::error_code ec; fs::create_directories(e.startMenuFolder(), ec);
 	IShellLinkW* link = nullptr;
 	if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) throw problem(L"Cannot create the Start menu shortcut.");
 	link->SetPath(e.app().c_str()); link->SetWorkingDirectory(e.install.c_str()); link->SetDescription(L"" DM_DESCRIPTION); link->SetIconLocation(e.app().c_str(), 0);
@@ -207,6 +211,7 @@ void makeShortcut(const Environment& e) {
 	if (SUCCEEDED(hr)) { hr = file->Save(e.shortcut().c_str(), TRUE); file->Release(); }
 	link->Release();
 	if (FAILED(hr)) throw problem(L"Cannot save the Start menu shortcut.");
+	fs::remove(e.legacyShortcut(), ec); // upgrade from the old top-level shortcut
 }
 // The Run value belongs to the app's Open at login switch. It is only ever removed when it points at this install.
 bool runValueIsOurs(const Environment& e) {
@@ -269,6 +274,7 @@ Outcome install(const Options& o, const Environment& e, const Progress& progress
 		if (!e.test) {
 			SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, e.app().c_str(), nullptr);
 			SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, e.shortcut().c_str(), nullptr);
+			SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, e.legacyShortcut().c_str(), nullptr);
 		}
 		// Open at login keeps whatever the app registered: the install path never changes, so its Run value stays valid.
 		progress(96, L"Cleaning up…");
@@ -304,7 +310,8 @@ Outcome uninstall(const Options& o, const Environment& e, const Progress& progre
 		progress(35, L"Removing the Open at login entry…");
 		if (runValueIsOurs(e)) { HKEY key = nullptr; if (RegOpenKeyExW(HKEY_CURRENT_USER, e.runKey.c_str(), 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) { RegDeleteValueW(key, L"DisplayMind"); RegCloseKey(key); } }
 		progress(50, L"Removing the Start menu shortcut…");
-		std::error_code ec; fs::remove(e.shortcut(), ec);
+		std::error_code ec; fs::remove(e.shortcut(), ec); fs::remove(e.legacyShortcut(), ec);
+		RemoveDirectoryW(e.startMenuFolder().c_str()); // only succeeds when no other UtilityMind app left a shortcut there
 		progress(60, L"Removing program files…");
 		for (const auto& item : kPayload) { fs::remove(e.install / item.name, ec); fs::remove(e.install / (std::wstring(item.name) + L".previous"), ec); }
 		fs::remove(e.install / L"Uninstall.exe", ec);
