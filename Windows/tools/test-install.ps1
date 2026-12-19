@@ -144,10 +144,13 @@ try {
 		Write-Seed (Join-Path $r 'Data\settings.json') $sentinel
 		$runKey = (Get-TestKey $r) + '\Run'; New-Item -Path $runKey -Force | Out-Null
 		Set-ItemProperty -LiteralPath $runKey -Name DisplayMind -Value ('"' + (Join-Path $r 'App\DisplayMind.exe') + '" --background')
+		Write-Seed (Join-Path $r 'StartMenu\DisplayMind.lnk') 'old top-level shortcut'
 		$run = Invoke-Setup $r @('/UNINSTALL','/S') (Join-Path $r 'App\Uninstall.exe')
 		Assert ($run.ExitCode -eq 0) "exit $($run.ExitCode)"
 		Assert (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $r 'App')) } 25) 'the install folder was not removed'
 		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk'))) 'shortcut remains'
+		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\DisplayMind.lnk'))) 'old top-level shortcut remains'
+		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind'))) 'the empty UtilityMind folder remains'
 		Assert (-not (Test-Path -LiteralPath ((Get-TestKey $r) + '\Uninstall\DisplayMind'))) 'uninstall entry remains'
 		Assert ($null -eq (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).DisplayMind) 'Open at login value remains'
 		Assert ([System.IO.File]::ReadAllText((Join-Path $r 'Data\settings.json')) -eq $sentinel) 'uninstall deleted the data folder'
@@ -158,6 +161,7 @@ try {
 		$first = Invoke-Setup $r @('/S'); Assert ($first.ExitCode -eq 0) 'setup fixture install failed'
 		Write-Seed (Join-Path $r 'Data\settings.json') $sentinel
 		Write-Seed (Join-Path $r 'App\user-note.txt') 'mine'
+		Write-Seed (Join-Path $r 'StartMenu\UtilityMind\HomeMind.lnk') 'another UtilityMind app'
 		$runKey = (Get-TestKey $r) + '\Run'; New-Item -Path $runKey -Force | Out-Null
 		Set-ItemProperty -LiteralPath $runKey -Name DisplayMind -Value '"C:\Portable\DisplayMind.exe" --background'
 		$run = Invoke-Setup $r @('/UNINSTALL','/S','/DELETEDATA') (Join-Path $r 'App\Uninstall.exe')
@@ -166,6 +170,8 @@ try {
 		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'Data'))) 'data was not deleted'
 		Assert ((Get-ItemProperty -LiteralPath $runKey).DisplayMind -like '*C:\Portable*') 'a Run value for another copy was removed'
 		Assert ((Get-Content -LiteralPath (Join-Path $r 'App\user-note.txt') -Raw) -eq 'mine') 'a file the user added was deleted'
+		Assert (-not (Test-Path -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\DisplayMind.lnk'))) 'shortcut remains'
+		Assert ((Get-Content -LiteralPath (Join-Path $r 'StartMenu\UtilityMind\HomeMind.lnk') -Raw) -eq 'another UtilityMind app') 'another app''s shortcut in the UtilityMind folder was removed'
 	}
 
 	Test 'setup refuses a test root outside the temporary folder' {
