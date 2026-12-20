@@ -68,7 +68,7 @@ static void drawThumbnail(Graphics& g, const Preset& preset, RectF area, const P
 	}
 }
 static void drawText(Graphics& g, const std::wstring& text, RectF rect, float size, COLORREF c, bool bold = false, bool center = false) {
-	FontFamily family(L"Segoe UI"); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c)); StringFormat f; f.SetTrimming(StringTrimmingEllipsisCharacter); f.SetFormatFlags(StringFormatFlagsLineLimit); if (center) { f.SetAlignment(StringAlignmentCenter); f.SetLineAlignment(StringAlignmentCenter); }
+	FontFamily family(L"Source Sans 3", dm::kit::textFonts); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c)); StringFormat f; f.SetTrimming(StringTrimmingEllipsisCharacter); f.SetFormatFlags(StringFormatFlagsLineLimit); if (center) { f.SetAlignment(StringAlignmentCenter); f.SetLineAlignment(StringAlignmentCenter); }
 	g.DrawString(text.c_str(), -1, &font, rect, &f, &brush);
 }
 // Tray menu section headings are owner-drawn disabled items. They sit on whatever background the system menu has and pick
@@ -80,7 +80,8 @@ static COLORREF menuSectionColor(COLORREF background) {
 static HFONT menuFont(UINT dpi, bool bold) {
 	NONCLIENTMETRICSW metrics{sizeof(metrics)};
 	SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi);
-	if (bold) metrics.lfMenuFont.lfWeight = FW_BOLD;
+	wcscpy_s(metrics.lfMenuFont.lfFaceName, L"Source Sans 3");
+	if (bold) metrics.lfMenuFont.lfWeight = FW_SEMIBOLD;
 	return CreateFontIndirectW(&metrics.lfMenuFont);
 }
 static void drawMenuHeading(HDC dc, const RECT& rc, const std::wstring& text, COLORREF background, HFONT font, int indent) {
@@ -227,7 +228,7 @@ public:
 		}
 	}
 	HFONT font(int size = 14, bool bold = false) {
-		HFONT f = CreateFontW(-px(size),0,0,0,bold ? FW_SEMIBOLD : FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI"); fonts.push_back(f); return f;
+		HFONT f = CreateFontW(-px(size),0,0,0,bold ? FW_SEMIBOLD : FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Source Sans 3"); fonts.push_back(f); return f;
 	}
 	HWND add(const wchar_t* cls, const std::wstring& title, int id, int x, int y, int w, int h, DWORD style = 0, DWORD ex = 0) {
 		HWND child = CreateWindowExW(ex,cls,title.c_str(),WS_CHILD | WS_VISIBLE | style,px(x),px(y-scroll),px(w),px(h),hwnd,reinterpret_cast<HMENU>(INT_PTR(id)),instance,nullptr);
@@ -1386,6 +1387,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int) {
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
 	GdiplusStartupInput input; ULONG_PTR token=0; GdiplusStartup(&token,&input,nullptr); INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES}; InitCommonControlsEx(&controls);
 	int count=0; auto argv=CommandLineToArgvW(GetCommandLineW(),&count); std::vector<std::wstring> args; for (int i=1;i<count;++i) args.emplace_back(argv[i]); LocalFree(argv); int result=0;
-	try { result=dm::runApp(instance,args); } catch (const std::exception& e) { MessageBoxW(nullptr,dm::wide(e.what()).c_str(),L"DisplayMind",MB_OK | MB_ICONERROR); result=1; }
+	try { dm::kit::SuiteFonts suiteFonts(instance); result=dm::runApp(instance,args); } catch (const std::exception& e) { MessageBoxW(nullptr,dm::wide(e.what()).c_str(),L"DisplayMind",MB_OK | MB_ICONERROR); result=1; }
 	GdiplusShutdown(token); if (SUCCEEDED(com)) CoUninitialize(); return result;
 }

@@ -91,7 +91,7 @@ struct DisplayMindApp: App {
             WindowContent(store: store)
         }.defaultSize(width: 1080, height: 760).windowResizability(.contentMinSize)
 		.commands { DisplayMindCommands(store: store, updates: delegate.updates) }
-        MenuBarExtra { MenuContent(store: store, updates: delegate.updates) } label: { Image(nsImage: Branding.menuIcon).accessibilityLabel("DisplayMind") }
+        MenuBarExtra { MenuContent(store: store, updates: delegate.updates).font(.custom("SourceSans3-Regular", size: 13)) } label: { Image(nsImage: Branding.menuIcon).accessibilityLabel("DisplayMind") }
     }
 }
 
@@ -99,7 +99,7 @@ struct WindowContent: View {
     @ObservedObject var store: Store
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        MainView(store: store)
+        MainView(store: store).font(.custom("SourceSans3-Regular", size: 13))
             .onAppear {
 				store.openWindow = { DisplayMindWindow.open(using: openWindow) }
                 store.refreshAuthorization()

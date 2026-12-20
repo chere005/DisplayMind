@@ -46,14 +46,14 @@ struct PresetMonitorFilterPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Included displays").font(.headline)
+                Text("Included displays").font(.custom("SourceSans3-Medium", size: 13, relativeTo: .headline))
                 Spacer()
                 Button("Clear", action: { selected = [] }).buttonStyle(.link).disabled(selected.isEmpty)
                     .help("Show all presets")
             }
             Segments(label: "Match selected displays", options: [(.all, "All selected"), (.any, "Any selected")], selection: $matching)
             Text(matching == .all ? "Include every checked display." : "Include at least one checked display.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
             if monitors.isEmpty {
                 Text("No saved or connected displays.").foregroundStyle(.secondary).padding(.vertical, 12)
             } else if monitors.count <= 5 {
@@ -63,7 +63,7 @@ struct PresetMonitorFilterPanel: View {
             }
             Divider()
             HStack {
-                Text("\(matchCount) matching preset\(matchCount == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+                Text("\(matchCount) matching preset\(matchCount == 1 ? "" : "s")").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }

@@ -56,7 +56,7 @@ struct PopUp<Value: Hashable>: NSViewRepresentable {
         else { button.selectItem(at: -1) }
         button.isEnabled = enabled
         button.controlSize = nativeControlSize(controlSize)
-        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: button.controlSize))
+        button.font = NSFont(name: "SourceSans3-Regular", size: NSFont.systemFontSize(for: button.controlSize))
         button.setAccessibilityLabel(label)
         button.toolTip = options.first { $0.value == selection }?.title
     }
@@ -107,7 +107,7 @@ struct Segments<Value: Hashable>: NSViewRepresentable {
         control.selectedSegment = options.firstIndex { $0.value == selection } ?? -1
         control.isEnabled = enabled
         control.controlSize = nativeControlSize(controlSize)
-        control.font = .systemFont(ofSize: NSFont.systemFontSize(for: control.controlSize))
+        control.font = NSFont(name: "SourceSans3-Regular", size: NSFont.systemFontSize(for: control.controlSize))
         control.setAccessibilityLabel(label)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {

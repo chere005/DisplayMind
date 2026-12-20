@@ -77,7 +77,7 @@ public:
 		BOOL immersive = dark; DwmSetWindowAttribute(hwnd, 20, &immersive, sizeof(immersive));
 		if (cardBrush) DeleteObject(cardBrush);
 		cardBrush = CreateSolidBrush(palette(dark).card);
-		if (!font) font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+		if (!font) font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Source Sans 3");
 		SendMessageW(notes, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 		SetWindowTheme(notes, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
 	}

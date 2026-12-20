@@ -397,7 +397,7 @@ public:
 	void theme() {
 		BOOL immersive = dark; DwmSetWindowAttribute(hwnd, 20, &immersive, sizeof(immersive));
 		if (background) DeleteObject(background); background = CreateSolidBrush(palette(dark).bg);
-		if (font) DeleteObject(font); font = CreateFontW(-px(13.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+		if (font) DeleteObject(font); font = CreateFontW(-px(13.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Source Sans 3");
 		SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 		if (license) {
 			SendMessageW(license, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -566,6 +566,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 			Gdiplus::GdiplusShutdown(token); if (SUCCEEDED(com)) CoUninitialize();
 			return handed;
 		}
+		dm::kit::SuiteFonts fonts(instance);
 		auto progress = [&](int, const wchar_t* text) { logLine(env, text); };
 		if (options.preview) {
 			if (options.renderTo.empty()) throw problem(L"Pass --render <png> with --preview.");

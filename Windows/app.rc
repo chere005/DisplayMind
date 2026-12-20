@@ -1,5 +1,7 @@
 #include <windows.h>
 #include "src/version.h"
+410 RCDATA "Resources/SourceSans3_400Regular.ttf"
+411 RCDATA "Resources/SourceSans3_700Bold.ttf"
 101 ICON "Resources/App.ico"
 1 VERSIONINFO
 FILEVERSION DM_VERSION_NUMBERS

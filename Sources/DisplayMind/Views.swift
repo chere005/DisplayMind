@@ -18,7 +18,7 @@ struct Card<Content: View>: View {
 struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary) }
+    var body: some View { Text(text.uppercased()).font(.custom("SourceSans3-SemiBold", size: 10)).tracking(0.6).foregroundStyle(.secondary) }
 }
 
 /// A borderless symbol button with a real hit area and a tooltip.
@@ -49,7 +49,7 @@ struct Badge: View {
     let text: String
     let color: Color
     var body: some View {
-        Text(text).font(.caption).foregroundStyle(.primary).lineLimit(1)
+        Text(text).font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.primary).lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 3).background(color.opacity(0.14), in: Capsule())
     }
 }
@@ -173,7 +173,7 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(nsImage: Branding.logo).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
-                Text("DisplayMind").font(.system(size: 17, weight: .semibold, design: .rounded))
+                Text("DisplayMind").font(.custom("SourceSans3-Medium", size: 17))
             }.padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 20)
             HStack {
                 SectionLabel("Presets")
@@ -185,10 +185,10 @@ struct MainView: View {
             }.padding(.leading, 20).padding(.trailing, 14).padding(.bottom, 4)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("Includes displays").font(.caption).foregroundStyle(.secondary)
+                    Text("Includes displays").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                     Spacer()
                     if !monitorFilter.isEmpty {
-                        Button("Clear") { clearMonitorFilter() }.buttonStyle(.plain).font(.caption).foregroundStyle(Branding.text)
+                        Button("Clear") { clearMonitorFilter() }.buttonStyle(.plain).font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(Branding.text)
                             .accessibilityLabel("Clear display filter")
                     }
                 }
@@ -206,7 +206,7 @@ struct MainView: View {
                             if !folder.collapsed {
                                 presetRows(group.presets).padding(.leading, 10)
                                 if group.presets.isEmpty {
-                                    Text("Move presets here from their ⋯ menu.").font(.caption).foregroundStyle(.secondary)
+                                    Text("Move presets here from their ⋯ menu.").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true).padding(.leading, 20).padding(.trailing, 10).padding(.bottom, 8)
                                 }
                             }
@@ -219,13 +219,13 @@ struct MainView: View {
                     }
                     if store.settings.presets.isEmpty {
                         Text("No presets yet. Capture your current layout to make the first one.")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
                     } else if !monitorFilter.isEmpty && matchingPresets.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(monitorFilter.count == 1 ? "No presets include this display." : "No presets match these displays.").foregroundStyle(.secondary)
                             Button("Clear display filter") { clearMonitorFilter() }.buttonStyle(.plain).foregroundStyle(Branding.text)
-                        }.font(.callout).padding(.horizontal, 10).padding(.vertical, 8)
+                        }.font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).padding(.horizontal, 10).padding(.vertical, 8)
                     }
                 }.padding(.horizontal, 10)
             }
@@ -252,9 +252,9 @@ struct MainView: View {
             Button { if commitRename() { store.showRules = true } } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "bolt.horizontal").frame(width: 24).foregroundStyle(store.showRules ? Branding.text : Color.secondary)
-                    Text("Connection rules").font(.system(size: 13, weight: .medium))
+                    Text("Connection rules").font(.custom("SourceSans3-Medium", size: 13))
                     Spacer(minLength: 0)
-                    if !store.settings.rules.isEmpty { Text("\(store.settings.rules.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                    if !store.settings.rules.isEmpty { Text("\(store.settings.rules.count)").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption).monospacedDigit()).foregroundStyle(.secondary) }
                 }.padding(.horizontal, 10).padding(.vertical, 9).contentShape(Rectangle())
                     .background(store.showRules ? Branding.selection : .clear, in: RoundedRectangle(cornerRadius: 8))
             }.buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 10)
@@ -266,7 +266,7 @@ struct MainView: View {
                     try? FileManager.default.createDirectory(at: store.settingsFile.directory, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(store.settingsFile.directory)
                 } label: { Label("Open data folder", systemImage: "folder").foregroundStyle(Branding.text).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.top, 2)
-            }.font(.callout).padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 18)
+            }.font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 18)
         }.background(Color.primary.opacity(0.03))
     }
 
@@ -318,10 +318,10 @@ struct MainView: View {
                 HStack(spacing: 6) {
                     Image(systemName: folder.collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold)).frame(width: 10)
                     Image(systemName: folder.collapsed ? "folder" : "folder.fill").foregroundStyle(folder.collapsed && containsSelection ? Branding.text : Color.secondary)
-                    Text(folder.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).help(folder.name)
+                    Text(folder.name).font(.custom("SourceSans3-SemiBold", size: 12)).lineLimit(1).help(folder.name)
                     Spacer(minLength: 2)
                     Text(monitorFilter.isEmpty ? "\(group.totalCount)" : "\(group.presets.count)/\(group.totalCount)")
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption).monospacedDigit()).foregroundStyle(.secondary)
                 }.padding(.vertical, 8).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel("\(folder.collapsed ? "Expand" : "Collapse") \(folder.name)")
@@ -404,7 +404,7 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 PresetThumbnail(displays: preset.displays, selected: true)
-                TextField("Preset name", text: $renameText).textFieldStyle(.roundedBorder).font(.system(size: 13, weight: .medium))
+                TextField("Preset name", text: $renameText).textFieldStyle(.roundedBorder).font(.custom("SourceSans3-Medium", size: 13))
                     .focused($renameFocused)
                     .onSubmit { commitRename(restoreFocus: true) }
                     .onExitCommand { cancelRename() }
@@ -413,7 +413,7 @@ struct MainView: View {
                     .accessibilityHint(renameError ?? "Return saves the name. Escape cancels.")
             }
             if let renameError {
-                StatusMessage(text: renameError).font(.caption)
+                StatusMessage(text: renameError).font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption))
             }
         }.padding(.horizontal, 10).padding(.vertical, 8)
             .background(Branding.selection, in: RoundedRectangle(cornerRadius: 8))
@@ -428,9 +428,9 @@ struct MainView: View {
             HStack(spacing: 10) {
                 PresetThumbnail(displays: preset.displays, selected: selected)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(preset.name).font(.system(size: 13, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text(preset.name).font(.custom("SourceSans3-Medium", size: 13)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Text("\(preset.displays.count) display\(preset.displays.count == 1 ? "" : "s")" + (store.isActive(preset) ? " · Active" : ""))
-                        .font(.caption).foregroundStyle(store.isActive(preset) ? Branding.text : Color.secondary)
+                        .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(store.isActive(preset) ? Branding.text : Color.secondary)
                 }
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
@@ -458,8 +458,8 @@ struct MainView: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 24, weight: .semibold, design: .rounded)).lineLimit(1).truncationMode(.tail).help(title)
-                subtitle.font(.callout).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.custom("SourceSans3-Medium", size: 24)).lineLimit(1).truncationMode(.tail).help(title)
+                subtitle.font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
             if store.busy { ProgressView().controlSize(.small) }
@@ -530,7 +530,7 @@ struct MainView: View {
     private var statusBar: some View {
         HStack(spacing: 10) {
             Circle().fill(store.status == Store.attention ? Color.red : (locked || store.status.hasPrefix("Display detection mismatch") ? Color.orange : Branding.text)).frame(width: 7, height: 7)
-            Text(store.status).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(store.status)
+            Text(store.status).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).lineLimit(2).help(store.status)
             Spacer(minLength: 12)
             IconButton(symbol: "gearshape", help: "Open macOS Display Settings") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")!)
@@ -556,7 +556,7 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Layout applied").fontWeight(.semibold)
                 Text("It stays. You can revert for \(store.secondsRemaining) more second\(store.secondsRemaining == 1 ? "" : "s").")
-                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer(minLength: 12)
             Button("Revert", action: store.revert).keyboardShortcut(.cancelAction).help("Go back to the previous layout (Esc)")
@@ -599,10 +599,10 @@ struct MainView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(display.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(display.name)
                                 Text(display.mirrorOf != nil ? "Follows its source" : display.mode.label + (display.rotation == 0 ? "" : " · rotated \(display.rotation)°"))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 12)
-                            Text(role(display, in: preset.displays)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(role(display, in: preset.displays))
+                            Text(role(display, in: preset.displays)).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(role(display, in: preset.displays))
                         }.padding(.horizontal, 14).padding(.vertical, 11)
                         if display.id != preset.displays.last?.id { Divider().padding(.leading, 54) }
                     }
@@ -630,7 +630,7 @@ struct MainView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 20) {
             DisplayDiagram(displays: store.displays.map(\.setting)).frame(height: 270)
-            Text("A setup for every way you work.").font(.title2).fontWeight(.semibold)
+            Text("A setup for every way you work.").font(.custom("SourceSans3-Medium", size: 17, relativeTo: .title2))
             Text("Capture your current displays, then edit their rotation, resolution, position, mirroring and sound. Your presets are one click away in the menu bar.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button { Task { await store.capture() } } label: { Label("Save my current layout", systemImage: "plus.viewfinder") }
@@ -642,7 +642,7 @@ struct MainView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: monitorFilter.isEmpty ? "folder" : "line.3.horizontal.decrease.circle").font(.system(size: 28)).foregroundStyle(.secondary)
-                Text(monitorFilter.isEmpty ? "Choose a preset" : "No matching presets").font(.title3).fontWeight(.semibold)
+                Text(monitorFilter.isEmpty ? "Choose a preset" : "No matching presets").font(.custom("SourceSans3-Medium", size: 15, relativeTo: .title3))
                 Text(monitorFilter.isEmpty ? "Choose a saved layout from the sidebar." : monitorFilter.count > 1 && monitorMatchMode == .all
                      ? "Choose fewer displays, switch to Any selected, or clear the display filter." : "Choose different displays or clear the display filter.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -669,11 +669,11 @@ struct MainView: View {
                 Card {
                     VStack(spacing: 10) {
                         Image(systemName: "cable.connector").font(.system(size: 32)).foregroundStyle(Branding.text)
-                        Text("Connect your dock. Get your layout.").font(.title3).fontWeight(.semibold)
+                        Text("Connect your dock. Get your layout.").font(.custom("SourceSans3-Medium", size: 15, relativeTo: .title3))
                         Text("Choose displays or USB devices, then the preset to use when they are connected or absent.")
                             .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         Button("Create a rule…", action: newRule).controlSize(.large).disabled(store.settings.presets.isEmpty).padding(.top, 4)
-                        if store.settings.presets.isEmpty { Text("Capture a preset first.").font(.caption).foregroundStyle(.secondary) }
+                        if store.settings.presets.isEmpty { Text("Capture a preset first.").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity).padding(28)
                 }
             }
@@ -686,13 +686,13 @@ struct MainView: View {
                         Image(systemName: device.kind == .display ? "display" : "cable.connector").foregroundStyle(.secondary).frame(width: 28)
                         Text(device.name).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 12)
-                        Text(device.kind == .display ? "Display" : "USB").font(.callout).foregroundStyle(.secondary)
+                        Text(device.kind == .display ? "Display" : "USB").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary)
                     }.padding(.horizontal, 14).padding(.vertical, 9)
                     if device.id != store.devices.last?.id { Divider().padding(.leading, 54) }
                 }
             }
             Text("A USB device without a serial number is remembered by its port. DisplayMind stays in the menu bar when you close this window.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(locked)
     }
 
@@ -709,15 +709,15 @@ struct MainView: View {
         let state = state(of: rule, preset: preset)
         return Card {
             HStack(alignment: .top, spacing: 12) {
-                Text("\(index + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 16, alignment: .trailing).padding(.top, 1)
+                Text("\(index + 1)").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout).monospacedDigit()).foregroundStyle(.secondary).frame(width: 16, alignment: .trailing).padding(.top, 1)
                 Toggle("Rule enabled", isOn: Binding(get: { rule.enabled }, set: { enabled in var copy = rule; copy.enabled = enabled; store.saveRule(copy) }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).help(rule.enabled ? "This rule is on" : "This rule is off")
                     .accessibilityLabel("Enable \(rule.name)")
                 VStack(alignment: .leading, spacing: 6) {
                     Text(rule.name).fontWeight(.semibold).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text(ruleSummary(rule)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(ruleSummary(rule)).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
-                        Label(preset?.name ?? "No preset", systemImage: "arrow.turn.down.right").font(.callout).lineLimit(1).truncationMode(.middle).help(preset?.name ?? "No preset")
+                        Label(preset?.name ?? "No preset", systemImage: "arrow.turn.down.right").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).lineLimit(1).truncationMode(.middle).help(preset?.name ?? "No preset")
                         Badge(text: state.text, color: state.color)
                     }.padding(.top, 2)
                 }.opacity(rule.enabled ? 1 : 0.65)
@@ -763,11 +763,11 @@ struct PresetFolderNameEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(folder == nil ? "New preset folder" : "Rename preset folder").font(.title2).fontWeight(.semibold)
+            Text(folder == nil ? "New preset folder" : "Rename preset folder").font(.custom("SourceSans3-Medium", size: 17, relativeTo: .title2))
             TextField("Folder name", text: $name).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { saveName() }.accessibilityLabel("Folder name")
             if let validationError {
-                StatusMessage(text: validationError).font(.caption)
+                StatusMessage(text: validationError).font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption))
             }
             HStack {
                 Spacer()
@@ -838,9 +838,9 @@ struct DisplayDiagram: View {
                     let height = max(30, CGFloat(display.mode.height) * scale - 4)
                     let mirrors = displays.filter { $0.mirrorOf == display.id }.count
                     VStack(spacing: 4) {
-                        Text(display.name).font(.system(size: 12, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
-                        if height > 64 { Text("\(String(display.mode.width)) × \(String(display.mode.height))").font(.system(size: 10)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7) }
-                        if mirrors > 0, height > 86 { Label(mirrors == 1 ? "Mirrored" : "Mirrored ×\(mirrors)", systemImage: "rectangle.on.rectangle").font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7) }
+                        Text(display.name).font(.custom("SourceSans3-SemiBold", size: 12)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                        if height > 64 { Text("\(String(display.mode.width)) × \(String(display.mode.height))").font(.custom("SourceSans3-Regular", size: 10)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7) }
+                        if mirrors > 0, height > 86 { Label(mirrors == 1 ? "Mirrored" : "Mirrored ×\(mirrors)", systemImage: "rectangle.on.rectangle").font(.custom("SourceSans3-Regular", size: 10)).lineLimit(1).minimumScaleFactor(0.7) }
                     }.padding(6).frame(width: width, height: height)
                         .overlay(alignment: .top) {
                             if isMain { Capsule().fill(.white.opacity(0.85)).frame(width: min(width - 16, 54), height: 4).padding(.top, 7) }

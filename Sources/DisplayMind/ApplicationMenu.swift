@@ -59,7 +59,7 @@ struct PresetMenuItems: View {
 	private func sectionHeader(_ title: String) -> Text {
 		var attributed = AttributedString(title)
 		attributed.foregroundColor = Branding.menuSection
-		attributed.font = .system(size: 12, weight: .bold)
+		attributed.font = .custom("SourceSans3-SemiBold", size: 12)
 		return Text(attributed)
 	}
 

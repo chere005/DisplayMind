@@ -32,6 +32,8 @@ for ARCH in arm64 x86_64; do
   swift build -c "$MODE" --arch "$ARCH" --jobs 4
   BIN=$(swift build -c "$MODE" --arch "$ARCH" --show-bin-path)
   cp "$BIN/DisplayMind" "$APP/Contents/MacOS/DisplayMind"
+  mkdir -p "$APP/Contents/Resources/Fonts"
+  cp Resources/Fonts/* "$APP/Contents/Resources/Fonts/"
   cp Resources/Info.plist "$APP/Contents/Info.plist"
   cp LICENSE "$APP/Contents/Resources/LICENSE"
   cp Vendor/displayplacer/LICENSE "$APP/Contents/Resources/displayplacer-LICENSE.txt"

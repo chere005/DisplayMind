@@ -16,6 +16,30 @@
 
 namespace dm::kit {
 using namespace Gdiplus;
+// Process-private fonts for Win32 controls and GDI+ painting. Resource bytes
+// live for the lifetime of the executable. Destroy before GdiplusShutdown.
+inline PrivateFontCollection* textFonts = nullptr;
+struct SuiteFonts {
+	PrivateFontCollection collection;
+	HANDLE handles[2]{};
+	explicit SuiteFonts(HINSTANCE instance) {
+		for (int i = 0; i < 2; ++i) {
+			auto resource = FindResourceW(instance, MAKEINTRESOURCEW(410 + i), RT_RCDATA);
+			if (!resource) continue;
+			auto bytes = LockResource(LoadResource(instance, resource));
+			auto size = SizeofResource(instance, resource);
+			if (!bytes || !size) continue;
+			DWORD count = 0;
+			handles[i] = AddFontMemResourceEx(bytes, size, nullptr, &count);
+			collection.AddMemoryFont(bytes, static_cast<INT>(size));
+		}
+		if (collection.GetFamilyCount()) textFonts = &collection;
+	}
+	~SuiteFonts() {
+		textFonts = nullptr;
+		for (auto handle : handles) if (handle) RemoveFontMemResourceEx(handle);
+	}
+};
 struct Palette { COLORREF bg, side, card, border, text, secondary, accent, selection, button, fill, warning; };
 inline Palette palette(bool dark) {
 	return dark ? Palette{RGB(29,29,31), RGB(35,35,37), RGB(40,40,43), RGB(61,61,65), RGB(239,239,242), RGB(164,164,174), RGB(103,207,230), RGB(43,70,80), RGB(56,56,60), RGB(33,133,161), RGB(255,174,143)}
@@ -36,14 +60,14 @@ inline void rounded(Graphics& g, RectF rect, COLORREF fill, COLORREF edge, float
 	GraphicsPath p; roundPath(p, rect, radius); SolidBrush brush(color(fill)); Pen pen(color(edge)); g.FillPath(&brush, &p); g.DrawPath(&pen, &p);
 }
 inline void drawText(Graphics& g, const std::wstring& text, RectF rect, float size, COLORREF c, bool bold = false, bool center = false, bool wrap = false) {
-	FontFamily family(L"Segoe UI"); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c));
+	FontFamily family(L"Source Sans 3", dm::kit::textFonts); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c));
 	StringFormat f; f.SetTrimming(StringTrimmingEllipsisCharacter); if (!wrap) f.SetFormatFlags(StringFormatFlagsLineLimit);
 	if (center) { f.SetAlignment(StringAlignmentCenter); f.SetLineAlignment(StringAlignmentCenter); }
 	g.DrawString(text.c_str(), -1, &font, rect, &f, &brush);
 }
 // Height in layout units of `text` wrapped to `width`.
 inline float measureText(Graphics& g, const std::wstring& text, float width, float size, bool bold = false) {
-	FontFamily family(L"Segoe UI"); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+	FontFamily family(L"Source Sans 3", dm::kit::textFonts); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
 	StringFormat f; RectF box; g.MeasureString(text.c_str(), -1, &font, RectF(0, 0, width, 10000), &f, &box);
 	return box.Height;
 }

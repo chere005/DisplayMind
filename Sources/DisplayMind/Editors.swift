@@ -47,7 +47,7 @@ struct PresetEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Text(isNew ? "New preset" : "Edit preset").font(.title2).fontWeight(.semibold).fixedSize()
+                Text(isNew ? "New preset" : "Edit preset").font(.custom("SourceSans3-Medium", size: 17, relativeTo: .title2)).fixedSize()
                 TextField("Preset name", text: $draft.name).textFieldStyle(.roundedBorder).controlSize(.large)
                     .accessibilityLabel("Preset name")
             }.padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 18)
@@ -59,7 +59,7 @@ struct PresetEditor: View {
             }
             Divider()
             HStack(spacing: 10) {
-                Text("After a preset is applied you have 10 seconds to revert it.").font(.caption).foregroundStyle(.secondary)
+                Text("After a preset is applied you have 10 seconds to revert it.").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                 Spacer(minLength: 12)
                 Button("Cancel") { store.editorPreset = nil }.keyboardShortcut(.cancelAction)
                 Button("Save preset") { save() }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
@@ -94,13 +94,13 @@ struct PresetEditor: View {
             if !hidden.isEmpty {
                 // Mirrors and disabled displays take no room in the arrangement, so they are chosen here.
                 HStack(spacing: 8) {
-                    Text("Not in the arrangement").font(.caption).foregroundStyle(.secondary).fixedSize()
+                    Text("Not in the arrangement").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize()
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(hidden) { display in
                                 Button { selectedID = display.id } label: {
                                     Label(display.name + (display.enabled ? " · mirror" : " · disabled"), systemImage: display.enabled ? "rectangle.on.rectangle" : "display.trianglebadge.exclamationmark")
-                                        .font(.caption).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 5)
+                                        .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 5)
                                         .background(selectedID == display.id ? Branding.selection : Branding.card, in: Capsule())
                                         .overlay(Capsule().strokeBorder(selectedID == display.id ? Branding.text : Branding.hairline))
                                         .contentShape(Capsule())
@@ -112,10 +112,10 @@ struct PresetEditor: View {
                 }
             }
             if let validation {
-                StatusMessage(text: validation).font(.callout)
+                StatusMessage(text: validation).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout))
             } else {
                 Text("Click a display to edit it. Drag an extended display to move it; it snaps to the nearest edge. The main display stays at (0, 0).")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -140,7 +140,7 @@ struct PresetEditor: View {
         Text(text).foregroundStyle(.secondary).frame(width: labelWidth, alignment: .leading)
     }
     private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func displayControls(_ index: Int) -> some View {
@@ -330,7 +330,7 @@ struct PresetEditor: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("DisplayMind needs Accessibility access to use Screen Mirroring.").font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text("DisplayMind needs Accessibility access to use Screen Mirroring.").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).fixedSize(horizontal: false, vertical: true)
                             Button("Allow AirPlay control…", action: store.allowAirPlayControl)
                         }
                     }
@@ -386,7 +386,7 @@ struct RuleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Text(isNew ? "New rule" : "Edit rule").font(.title2).fontWeight(.semibold).fixedSize()
+                Text(isNew ? "New rule" : "Edit rule").font(.custom("SourceSans3-Medium", size: 17, relativeTo: .title2)).fixedSize()
                 TextField("Rule name", text: $draft.name).textFieldStyle(.roundedBorder).controlSize(.large)
                     .accessibilityLabel("Rule name")
             }.padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 18)
@@ -399,11 +399,11 @@ struct RuleEditor: View {
                     Spacer(minLength: 0)
                 }
                 if let preset, !preset.confirmed {
-                    StatusMessage(text: "Apply and keep this preset once before the rule can run.", symbol: "info.circle", color: .orange).font(.callout)
+                    StatusMessage(text: "Apply and keep this preset once before the rule can run.", symbol: "info.circle", color: .orange).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout))
                 }
                 if let target = preset?.airPlay {
                     Text("This preset connects \(target.receiverName) itself. Use a dock or another display as the trigger: requiring the AirPlay display to be connected would wait for you to connect it by hand.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Card {
                     ScrollView {
@@ -418,7 +418,7 @@ struct RuleEditor: View {
                                         HStack(spacing: 6) {
                                             Text(connected ? "Connected now" : "Not connected").foregroundStyle(connected ? Branding.text : Color.secondary)
                                             if devices.filter({ $0.name == device.name }).count > 1 { Text(String(device.id.suffix(22))).monospaced().foregroundStyle(.secondary).lineLimit(1) }
-                                        }.font(.caption)
+                                        }.font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption))
                                     }
                                     Spacer(minLength: 12)
                                     Picker(device.name, selection: Binding(get: { condition(device) }, set: { setCondition(device, $0) })) {
@@ -432,7 +432,7 @@ struct RuleEditor: View {
                 }
                 Toggle("Only when no other display is connected", isOn: $draft.exactDisplays)
                 Text("The preset’s own displays must already be connected, unless it connects one through AirPlay. A rule waits three seconds for connections to settle and runs once per change; switching by hand lasts until devices change again.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 24).padding(.vertical, 18)
             Divider()
             HStack(spacing: 10) {

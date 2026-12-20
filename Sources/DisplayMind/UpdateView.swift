@@ -12,7 +12,7 @@ struct UpdatePanel: View {
 				.frame(width: 64, height: 64)
 				.accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: 8) {
-				Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+				Text(title).font(.custom("SourceSans3-Medium", size: 13, relativeTo: .headline)).fixedSize(horizontal: false, vertical: true)
 				HStack(alignment: .firstTextBaseline, spacing: 8) {
 					if checker.busy { ProgressView().controlSize(.small) }
 					Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -78,7 +78,7 @@ struct UpdatePanel: View {
 	private let window: NSWindow
 
 	init(checker: UpdateChecker) {
-		let view = NSHostingView(rootView: UpdatePanel(checker: checker))
+		let view = NSHostingView(rootView: UpdatePanel(checker: checker).font(.custom("SourceSans3-Regular", size: 13)))
 		window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
 		window.title = "Software Update"
 		window.isReleasedWhenClosed = false

@@ -1,5 +1,7 @@
 #include <windows.h>
 #include "src/version.h"
+410 RCDATA "Resources/SourceSans3_400Regular.ttf"
+411 RCDATA "Resources/SourceSans3_700Bold.ttf"
 101 ICON "Resources/App.ico"
 PAYLOAD_EXE RCDATA "build/payload/DisplayMind.exe"
 PAYLOAD_README RCDATA "build/payload/README.md"
