@@ -14,6 +14,19 @@ private func nativeControlSize(_ size: ControlSize) -> NSControl.ControlSize {
     }
 }
 
+extension View {
+    /// The app's font for a push button's label. From the macOS 26 SDK on, bordered buttons ignore the font around them; only the label's own counts.
+    /// Source Sans 3 has taller lines than the system font, so the height is held to keep the button as tall as the native controls beside it.
+    func buttonLabelFont() -> some View { font(.custom("SourceSans3-Regular", size: 13)).frame(height: 16) }
+}
+struct ButtonTitle: View {
+    let title: String
+    var body: some View { Text(title).buttonLabelFont() }
+}
+extension Button where Label == ButtonTitle {
+    init(title: String, action: @escaping () -> Void) { self.init(action: action) { ButtonTitle(title: title) } }
+}
+
 /// A pop-up button that takes the width it is given and truncates its title.
 /// SwiftUI's menu-style Picker is always as wide as its longest item, so a row of them has ragged edges and a long name overflows its column.
 struct PopUp<Value: Hashable>: NSViewRepresentable {

@@ -26,7 +26,7 @@ struct PresetMonitorFilter: View {
                 Text(title).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonLabelFont().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.bordered).controlSize(.large)
         .help(summary).accessibilityLabel("Filter presets by included displays").accessibilityValue(summary)
@@ -65,7 +65,7 @@ struct PresetMonitorFilterPanel: View {
             HStack {
                 Text("\(matchCount) matching preset\(matchCount == 1 ? "" : "s")").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Done", action: done).keyboardShortcut(.defaultAction)
+                Button(title: "Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
         .font(.custom("SourceSans3-Regular", size: 13))

@@ -64,13 +64,13 @@ struct UpdatePanel: View {
 	@ViewBuilder private var buttons: some View {
 		switch checker.phase {
 		case .available:
-			Button("Later") { checker.dismiss() }.keyboardShortcut(.cancelAction)
-			Button("Install and Relaunch") { checker.install() }.keyboardShortcut(.defaultAction)
+			Button(title: "Later") { checker.dismiss() }.keyboardShortcut(.cancelAction)
+			Button(title: "Install and Relaunch") { checker.install() }.keyboardShortcut(.defaultAction)
 		case .failed(_, let update?):
-			Button("Download in Browser") { checker.openInBrowser(update) }
-			Button("OK") { checker.dismiss() }.keyboardShortcut(.defaultAction)
+			Button(title: "Download in Browser") { checker.openInBrowser(update) }
+			Button(title: "OK") { checker.dismiss() }.keyboardShortcut(.defaultAction)
 		default:
-			Button("OK") { checker.dismiss() }.keyboardShortcut(.defaultAction)
+			Button(title: "OK") { checker.dismiss() }.keyboardShortcut(.defaultAction)
 		}
 	}
 }

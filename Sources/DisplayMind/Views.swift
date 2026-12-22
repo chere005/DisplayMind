@@ -246,7 +246,7 @@ struct MainView: View {
             .onChange(of: renameFocused) { focused in if !focused { commitRename() } }   // clicking elsewhere keeps the typed name
             }
             Button { if commitRename() { Task { await store.capture() } } } label: {
-                Label("Capture current layout", systemImage: "plus.viewfinder").frame(maxWidth: .infinity)
+                Label("Capture current layout", systemImage: "plus.viewfinder").buttonLabelFont().frame(maxWidth: .infinity)
             }.controlSize(.large).disabled(locked).padding(.horizontal, 14).padding(.vertical, 12)
                 .help("Save the layout your displays have right now as a new preset")
             Divider().padding(.horizontal, 16)
@@ -465,7 +465,7 @@ struct MainView: View {
             Spacer(minLength: 12)
             if store.busy { ProgressView().controlSize(.small) }
             if store.showRules {
-                Button { newRule() } label: { Label("New rule", systemImage: "plus") }
+                Button { newRule() } label: { Label("New rule", systemImage: "plus").buttonLabelFont() }
                     .controlSize(.large).fixedSize().disabled(store.settings.presets.isEmpty || locked)
             } else if let preset = store.selectedPreset { presetActions(preset) }
         }.padding(.horizontal, 28).frame(height: 86)
@@ -492,9 +492,9 @@ struct MainView: View {
 
     private func presetActions(_ preset: Preset) -> some View {
         HStack(spacing: 8) {
-            Button { if commitRename() { Task { await store.apply(preset) } } } label: { Label("Apply preset", systemImage: "play.fill") }
+            Button { if commitRename() { Task { await store.apply(preset) } } } label: { Label("Apply preset", systemImage: "play.fill").buttonLabelFont() }
                 .buttonStyle(.borderedProminent).tint(Branding.fill).disabled(locked || store.unavailable(preset) != nil)
-            Button("Edit preset…") { if commitRename() { store.editorPreset = preset } }.disabled(locked)
+            Button(title: "Edit preset…") { if commitRename() { store.editorPreset = preset } }.disabled(locked)
             Menu { presetMenu(preset) } label: { Text("⋯").frame(width: 16) }
                 .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
                 .help("More actions").accessibilityLabel("More actions").disabled(locked)
@@ -541,9 +541,8 @@ struct MainView: View {
                     if store.refreshingDisplays { ProgressView().controlSize(.small) }
                     else { Image(systemName: "arrow.clockwise") }
                     Text(store.refreshingDisplays ? "Refreshing…" : "Refresh Displays")
-                }
+                }.font(.custom("SourceSans3-Regular", size: 11))
             }
-            .font(.custom("SourceSans3-Regular", size: 11))
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!store.canRefreshDisplays)
@@ -561,8 +560,8 @@ struct MainView: View {
                     .font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer(minLength: 12)
-            Button("Revert", action: store.revert).keyboardShortcut(.cancelAction).help("Go back to the previous layout (Esc)")
-            Button("Keep", action: store.keep).buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction).help("Keep it and close this now")
+            Button(title: "Revert", action: store.revert).keyboardShortcut(.cancelAction).help("Go back to the previous layout (Esc)")
+            Button(title: "Keep", action: store.keep).buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction).help("Keep it and close this now")
         }.controlSize(.large).padding(16)
             .background(Branding.selection, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Branding.text.opacity(0.35)))
@@ -635,7 +634,7 @@ struct MainView: View {
             Text("A setup for every way you work.").font(.custom("SourceSans3-Medium", size: 17, relativeTo: .title2))
             Text("Capture your current displays, then edit their rotation, resolution, position, mirroring and sound. Your presets are one click away in the menu bar.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button { Task { await store.capture() } } label: { Label("Save my current layout", systemImage: "plus.viewfinder") }
+            Button { Task { await store.capture() } } label: { Label("Save my current layout", systemImage: "plus.viewfinder").buttonLabelFont() }
                 .buttonStyle(.borderedProminent).tint(Branding.fill).controlSize(.large).disabled(locked || store.displays.isEmpty)
         }
     }
@@ -648,7 +647,7 @@ struct MainView: View {
                 Text(monitorFilter.isEmpty ? "Choose a saved layout from the sidebar." : monitorFilter.count > 1 && monitorMatchMode == .all
                      ? "Choose fewer displays, switch to Any selected, or clear the display filter." : "Choose different displays or clear the display filter.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if !monitorFilter.isEmpty { Button("Clear display filter") { clearMonitorFilter() } }
+                if !monitorFilter.isEmpty { Button(title: "Clear display filter") { clearMonitorFilter() } }
             }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -662,7 +661,7 @@ struct MainView: View {
                     Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
                     Text("Automatic switching is paused, so no rule runs.")
                     Spacer(minLength: 12)
-                    Button("Turn on") { store.toggleAutomation(true) }
+                    Button(title: "Turn on") { store.toggleAutomation(true) }
                 }.padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.35)))
@@ -674,7 +673,7 @@ struct MainView: View {
                         Text("Connect your dock. Get your layout.").font(.custom("SourceSans3-Medium", size: 15, relativeTo: .title3))
                         Text("Choose displays or USB devices, then the preset to use when they are connected or absent.")
                             .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        Button("Create a rule…", action: newRule).controlSize(.large).disabled(store.settings.presets.isEmpty).padding(.top, 4)
+                        Button(title: "Create a rule…", action: newRule).controlSize(.large).disabled(store.settings.presets.isEmpty).padding(.top, 4)
                         if store.settings.presets.isEmpty { Text("Capture a preset first.").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity).padding(28)
                 }
@@ -727,7 +726,7 @@ struct MainView: View {
                 HStack(spacing: 2) {
                     IconButton(symbol: "arrow.up", help: "Move up: checked earlier") { store.moveRule(rule, by: -1) }.disabled(index == 0)
                     IconButton(symbol: "arrow.down", help: "Move down: checked later") { store.moveRule(rule, by: 1) }.disabled(index == store.settings.rules.count - 1)
-                    Button("Edit…") { store.editorRule = rule }.padding(.horizontal, 6)
+                    Button(title: "Edit…") { store.editorRule = rule }.padding(.horizontal, 6)
                     IconButton(symbol: "trash", help: "Delete rule…") { deletingRule = rule }
                 }.fixedSize()
             }.padding(14)
@@ -773,8 +772,8 @@ struct PresetFolderNameEditor: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(folder == nil ? "Create folder" : "Rename folder") { saveName() }
+                Button(title: "Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button(title: folder == nil ? "Create folder" : "Rename folder") { saveName() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

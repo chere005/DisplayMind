@@ -61,8 +61,8 @@ struct PresetEditor: View {
             HStack(spacing: 10) {
                 Text("After a preset is applied you have 10 seconds to revert it.").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary)
                 Spacer(minLength: 12)
-                Button("Cancel") { store.editorPreset = nil }.keyboardShortcut(.cancelAction)
-                Button("Save preset") { save() }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
+                Button(title: "Cancel") { store.editorPreset = nil }.keyboardShortcut(.cancelAction)
+                Button(title: "Save preset") { save() }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
                     .disabled(!store.canEditSavedSettings || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.controlSize(.large).padding(.horizontal, 24).padding(.vertical, 14)
         }.font(.custom("SourceSans3-Regular", size: 13)).frame(width: 980, height: height).background(Color(nsColor: .windowBackgroundColor))
@@ -206,7 +206,7 @@ struct PresetEditor: View {
                     GridRow {
                         Color.clear.frame(width: labelWidth, height: 1)
                         HStack(spacing: 8) {
-                            Menu("Place beside") {
+                            Menu {
                                 ForEach(draft.displays.filter { $0.id != display.id && $0.mirrorOf == nil && $0.enabled }) { other in
                                     Menu(other.name) {
                                         Button("To the right") { place(index, x: other.x + other.mode.width, y: other.y) }
@@ -215,8 +215,8 @@ struct PresetEditor: View {
                                         Button("Below") { place(index, x: other.x, y: other.y + other.mode.height) }
                                     }
                                 }
-                            }.fixedSize()
-                            Button("Make main") { Configuration.makeMain(display.id, displays: &draft.displays); validation = nil }.fixedSize()
+                            } label: { Text("Place beside").font(.custom("SourceSans3-Regular", size: 13)) }.fixedSize()
+                            Button(title: "Make main") { Configuration.makeMain(display.id, displays: &draft.displays); validation = nil }.fixedSize()
                         }
                     }
                 }
@@ -304,9 +304,9 @@ struct PresetEditor: View {
                         Color.clear.frame(width: labelWidth, height: 1)
                         HStack(spacing: 8) {
                             if store.airPlayReceivers.isEmpty {
-                                Button("Find receivers…") { Task { await store.findAirPlayReceivers() } }.fixedSize()
+                                Button(title: "Find receivers…") { Task { await store.findAirPlayReceivers() } }.fixedSize()
                             } else {
-                                Menu("Choose receiver") {
+                                Menu {
                                     ForEach(store.airPlayReceivers) { receiver in
                                         Button(receiver.name + (receiver.selected == true ? " (connected)" : "")) {
                                             draft.airPlay?.receiverName = receiver.name
@@ -315,7 +315,7 @@ struct PresetEditor: View {
                                     }
                                     Divider()
                                     Button("Look again…") { Task { await store.findAirPlayReceivers() } }
-                                }.fixedSize()
+                                } label: { Text("Choose receiver").font(.custom("SourceSans3-Regular", size: 13)) }.fixedSize()
                             }
                             if store.airPlayScanning { ProgressView().controlSize(.small) }
                         }.disabled(store.airPlayScanning)
@@ -331,7 +331,7 @@ struct PresetEditor: View {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("DisplayMind needs Accessibility access to use Screen Mirroring.").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).fixedSize(horizontal: false, vertical: true)
-                            Button("Allow AirPlay control…", action: store.allowAirPlayControl)
+                            Button(title: "Allow AirPlay control…", action: store.allowAirPlayControl)
                         }
                     }
                 }
@@ -437,8 +437,8 @@ struct RuleEditor: View {
             HStack(spacing: 10) {
                 Toggle("Rule is on", isOn: $draft.enabled).toggleStyle(.switch).controlSize(.small)
                 Spacer(minLength: 12)
-                Button("Cancel") { store.editorRule = nil }.keyboardShortcut(.cancelAction)
-                Button("Save rule") { store.saveRule(draft) }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
+                Button(title: "Cancel") { store.editorRule = nil }.keyboardShortcut(.cancelAction)
+                Button(title: "Save rule") { store.saveRule(draft) }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
                     .disabled(!store.canEditSavedSettings || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft.requiredDevices.isEmpty && draft.absentDevices.isEmpty))
                     .help(draft.requiredDevices.isEmpty && draft.absentDevices.isEmpty ? "Mark at least one device Connected or Absent" : "")
             }.controlSize(.large).padding(.horizontal, 24).padding(.vertical, 14)
