@@ -5,7 +5,7 @@
 #define DM_MAJOR 2
 #endif
 #ifndef DM_MINOR
-#define DM_MINOR 5
+#define DM_MINOR 6
 #endif
 #ifndef DM_PATCH
 #define DM_PATCH 0
