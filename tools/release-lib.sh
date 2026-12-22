@@ -155,6 +155,17 @@ $OTHER"
     esac
   fi
 
+  # --- look: below the macOS 26 SDK the app gets the old buttons and window background
+  if [ "$DRY" = 1 ]; then
+    printf '+ verify both apps are built with the macOS 26 SDK or later\n'
+  else
+    . tools/mac-builds.sh
+    for ARCH in arm64 x86_64; do
+      STAMP=$(mac_app_sdk "$(mac_app "$ARCH")")
+      [ "${STAMP%%.*}" -ge 26 ] || fail "the $ARCH app is built with the macOS $STAMP SDK; a release needs 26 or later (install a current Xcode)"
+    done
+  fi
+
   # --- distributable: the notarized disk image the in-app updater installs (before anything is pushed).
   # Without a notarytool keychain profile there is no image, and a release without one strands every
   # installed copy, so the lane stops here (before the commit, tag and push).

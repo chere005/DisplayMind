@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+. tools/toolchain.sh
 sh tools/build.sh release
 . tools/heavy-lock.sh
 heavy_lock "DisplayMind tests"

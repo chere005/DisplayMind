@@ -18,3 +18,8 @@ check_mac_app() {
   done
   codesign --verify --deep --strict "$1"
 }
+
+# The SDK version macOS reads from the app's executable.
+mac_app_sdk() {
+  xcrun vtool -show-build "$1/Contents/MacOS/DisplayMind" | awk '$1 == "sdk" { print $2; exit }'
+}

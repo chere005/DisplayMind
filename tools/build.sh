@@ -5,12 +5,7 @@ cd "$(dirname "$0")/.."
 heavy_lock "DisplayMind macOS build"
 MODE="${1:-release}"
 case "$MODE" in release|debug) ;; *) echo 'usage: build.sh [release|debug]' >&2; exit 2 ;; esac
-# Use the selected developer directory's SDK for both compilers. Without an
-# explicit SDK, clang may pick a newer Command Line Tools SDK its linker cannot read.
-if [ -z "${SDKROOT:-}" ]; then
-  SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
-fi
-export SDKROOT
+. tools/toolchain.sh
 . tools/mac-builds.sh
 . tools/signing.sh
 if [ "$SIGN_KIND" = "ad hoc" ]; then
@@ -29,7 +24,9 @@ for ARCH in arm64 x86_64; do
     -framework IOKit -framework ApplicationServices -framework DisplayServices \
     -framework CoreDisplay -framework OSD -framework MonitorPanel -framework SkyLight \
     -o "$APP/Contents/MacOS/displayplacer"
-  swift build -c "$MODE" --arch "$ARCH" --jobs 4
+  # Xcode 27's SwiftPM stamps the deployment target as the SDK, which gives the app its pre-macOS 26 look.
+  swift build -c "$MODE" --arch "$ARCH" --jobs 4 \
+    -Xlinker -platform_version -Xlinker macos -Xlinker 13.0 -Xlinker "$SDK_VERSION"
   BIN=$(swift build -c "$MODE" --arch "$ARCH" --show-bin-path)
   cp "$BIN/DisplayMind" "$APP/Contents/MacOS/DisplayMind"
   mkdir -p "$APP/Contents/Resources/Fonts"
@@ -44,7 +41,9 @@ for ARCH in arm64 x86_64; do
   codesign "$@" "$APP/Contents/MacOS/displayplacer"
   codesign "$@" "$APP"
   check_mac_app "$APP" "$ARCH"
+  STAMP=$(mac_app_sdk "$APP")
+  [ "$STAMP" = "$SDK_VERSION" ] || { printf '%s is stamped with SDK %s, not %s\n' "$APP" "$STAMP" "$SDK_VERSION" >&2; exit 1; }
   # Invalidate cached Dock and Finder icons after refilling the bundle.
   touch "$APP"
-  printf 'Built %s (%s; signed: %s)\n' "$APP" "$ARCH" "$SIGN_KIND"
+  printf 'Built %s (%s; SDK %s; signed: %s)\n' "$APP" "$ARCH" "$SDK_VERSION" "$SIGN_KIND"
 done

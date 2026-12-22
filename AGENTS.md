@@ -15,6 +15,7 @@ The shared `dtp` and `tdtp` definitions, authorization, and installed result app
 - Release with `tools/tdtp.sh` (full preflight) or `tools/dtp.sh` (build, `--diagnostics`, watchdog check): bump minor, tag `vX.Y.0`, atomic push, install; `--dry-run` prints the mutating commands.
 - DisplayMind is part of MindSuite: the lane records each tag with the sibling MindSuite checkout's `tools/mindsuite-release.mjs` (MindSuite's minor goes up); a failed record ends the lane non-zero with the command to rerun.
 - `tools/build.sh` signs with the only Developer ID Application identity (hardened runtime) when `DISPLAYMIND_SIGNING_IDENTITY` is unset, so the Accessibility grant survives rebuilds; `-` forces ad hoc.
+- `tools/toolchain.sh` picks the Xcode and SDK. macOS chooses the app's look from the SDK stamped in the executable, so `build.sh` stamps and checks it, and a release refuses anything below 26.
 - `tools/install.sh` updates an installed copy in place (quits and relaunches a running app, keeps the old bundle until `--diagnostics` passes) and refuses while the data folder holds `pending-change.json` or a `restoring-*.json` under 3 minutes old.
 - Look at every screen you touch before releasing: `--render-preview` in `--dark` and light with the state flags in `Preview.swift`, and `--show` for live controls; never ship a view nobody has seen.
 - A SwiftUI menu-style `Picker` is as wide as its longest item and ignores `frame`; use `PopUp`/`Segments` in `Controls.swift` wherever controls must line up or a name can be long.
