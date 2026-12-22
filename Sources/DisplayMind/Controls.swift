@@ -15,16 +15,23 @@ private func nativeControlSize(_ size: ControlSize) -> NSControl.ControlSize {
 }
 
 extension View {
-    /// The app's font for a push button's label. From the macOS 26 SDK on, bordered buttons ignore the font around them; only the label's own counts.
-    /// Source Sans 3 has taller lines than the system font, so the height is held to keep the button as tall as the native controls beside it.
-    func buttonLabelFont() -> some View { font(.custom("SourceSans3-Regular", size: 13)).frame(height: 16) }
+    /// The app's font on a bordered button's label. From the macOS 26 SDK on, bordered buttons ignore the font around them; only the label's own counts.
+    /// Its lines are taller than the system font's, so the label keeps the system line height; otherwise the button outgrows the menus and pop-ups beside it.
+    func buttonLabelFont(size: CGFloat = 13) -> some View {
+        let system = NSFont.systemFont(ofSize: size)
+        return font(.custom("SourceSans3-Regular", size: size)).frame(height: ceil(system.ascender) + ceil(-system.descender))
+    }
+}
+
+extension Button {
+    /// A push button in the app's font.
+    init(title: String, action: @escaping () -> Void) where Label == ButtonTitle {
+        self.init(action: action) { ButtonTitle(text: title) }
+    }
 }
 struct ButtonTitle: View {
-    let title: String
-    var body: some View { Text(title).buttonLabelFont() }
-}
-extension Button where Label == ButtonTitle {
-    init(title: String, action: @escaping () -> Void) { self.init(action: action) { ButtonTitle(title: title) } }
+    let text: String
+    var body: some View { Text(text).buttonLabelFont() }
 }
 
 /// A pop-up button that takes the width it is given and truncates its title.

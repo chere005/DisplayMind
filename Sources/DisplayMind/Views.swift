@@ -541,7 +541,7 @@ struct MainView: View {
                     if store.refreshingDisplays { ProgressView().controlSize(.small) }
                     else { Image(systemName: "arrow.clockwise") }
                     Text(store.refreshingDisplays ? "Refreshing…" : "Refresh Displays")
-                }.font(.custom("SourceSans3-Regular", size: 11))
+                }.buttonLabelFont(size: 11)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)

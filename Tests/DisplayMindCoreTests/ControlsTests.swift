@@ -75,4 +75,20 @@ final class ControlsTests: XCTestCase {
         XCTAssertEqual(popup.fittingSize(ProposedViewSize(width: 180, height: nil), control: nativePopup).width, 180)
         XCTAssertEqual(segments.fittingSize(ProposedViewSize(width: 180, height: nil), control: nativeSegments).width, 180)
     }
+
+    /// Source Sans 3 has a taller line than the system font. A button that grew with it would stand taller than the menus and pop-ups beside it.
+    @MainActor func testButtonsInTheAppFontKeepTheSystemButtonHeight() throws {
+        let font = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Fonts/SourceSans3_400Regular.ttf")
+        CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil)
+        try XCTSkipIf(NSFont(name: "SourceSans3-Regular", size: 13) == nil, "Source Sans 3 is not available")
+        func height<V: View>(_ view: V) -> CGFloat { NSHostingView(rootView: view.buttonStyle(.bordered)).fittingSize.height }
+        for size in [ControlSize.regular, .large] {
+            XCTAssertEqual(height(Button(title: "Make main") {}.controlSize(size)), height(Button("Make main") {}.controlSize(size)))
+            XCTAssertEqual(height(Button {} label: { Label("Apply preset", systemImage: "play.fill").buttonLabelFont() }.controlSize(size)),
+                           height(Button {} label: { Label("Apply preset", systemImage: "play.fill") }.controlSize(size)))
+        }
+        XCTAssertEqual(height(Button {} label: { Text("Refresh Displays").buttonLabelFont(size: 11) }.controlSize(.small)),
+                       height(Button("Refresh Displays") {}.controlSize(.small)))
+    }
 }
