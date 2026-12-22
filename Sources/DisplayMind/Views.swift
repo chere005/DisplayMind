@@ -119,6 +119,7 @@ struct MainView: View {
                 statusBar
             }
         }
+        .font(.custom("SourceSans3-Regular", size: 13))
         .frame(minWidth: 980, minHeight: 660)
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $store.editorPreset) { PresetEditor(store: store, original: $0) }
@@ -542,6 +543,7 @@ struct MainView: View {
                     Text(store.refreshingDisplays ? "Refreshing…" : "Refresh Displays")
                 }
             }
+            .font(.custom("SourceSans3-Regular", size: 11))
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!store.canRefreshDisplays)
@@ -554,7 +556,7 @@ struct MainView: View {
         HStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Branding.text)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Layout applied").fontWeight(.semibold)
+                Text("Layout applied").font(.custom("SourceSans3-SemiBold", size: 13))
                 Text("It stays. You can revert for \(store.secondsRemaining) more second\(store.secondsRemaining == 1 ? "" : "s").")
                     .font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).monospacedDigit()
             }
@@ -597,7 +599,7 @@ struct MainView: View {
                         HStack(spacing: 12) {
                             Image(systemName: symbol(for: display)).font(.title3).foregroundStyle(.secondary).frame(width: 28)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(display.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(display.name)
+                                Text(display.name).font(.custom("SourceSans3-Medium", size: 13)).lineLimit(1).truncationMode(.middle).help(display.name)
                                 Text(display.mirrorOf != nil ? "Follows its source" : display.mode.label + (display.rotation == 0 ? "" : " · rotated \(display.rotation)°"))
                                     .font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption)).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -714,7 +716,7 @@ struct MainView: View {
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).help(rule.enabled ? "This rule is on" : "This rule is off")
                     .accessibilityLabel("Enable \(rule.name)")
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(rule.name).fontWeight(.semibold).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text(rule.name).font(.custom("SourceSans3-SemiBold", size: 13)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Text(ruleSummary(rule)).font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Label(preset?.name ?? "No preset", systemImage: "arrow.turn.down.right").font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).lineLimit(1).truncationMode(.middle).help(preset?.name ?? "No preset")
@@ -776,7 +778,7 @@ struct PresetFolderNameEditor: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width: 360)
+        }.font(.custom("SourceSans3-Regular", size: 13)).padding(24).frame(width: 360)
             .onAppear { focused = true }
             .onChange(of: name) { _ in validationError = nil }
     }

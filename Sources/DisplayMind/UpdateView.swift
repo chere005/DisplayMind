@@ -27,6 +27,7 @@ struct UpdatePanel: View {
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}
+		.font(.custom("SourceSans3-Regular", size: 13))
 		.padding(20)
 		.frame(width: 460)
 	}
@@ -78,7 +79,7 @@ struct UpdatePanel: View {
 	private let window: NSWindow
 
 	init(checker: UpdateChecker) {
-		let view = NSHostingView(rootView: UpdatePanel(checker: checker).font(.custom("SourceSans3-Regular", size: 13)))
+		let view = NSHostingView(rootView: UpdatePanel(checker: checker))
 		window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
 		window.title = "Software Update"
 		window.isReleasedWhenClosed = false

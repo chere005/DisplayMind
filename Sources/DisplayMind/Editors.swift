@@ -65,7 +65,7 @@ struct PresetEditor: View {
                 Button("Save preset") { save() }.buttonStyle(.borderedProminent).tint(Branding.fill).keyboardShortcut(.defaultAction)
                     .disabled(!store.canEditSavedSettings || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.controlSize(.large).padding(.horizontal, 24).padding(.vertical, 14)
-        }.frame(width: 980, height: height).background(Color(nsColor: .windowBackgroundColor))
+        }.font(.custom("SourceSans3-Regular", size: 13)).frame(width: 980, height: height).background(Color(nsColor: .windowBackgroundColor))
             .alert("DisplayMind", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.dismissError() } })) {
                 Button("OK", role: .cancel) { store.dismissError() }
             } message: { Text(store.error ?? "") }
@@ -421,9 +421,8 @@ struct RuleEditor: View {
                                         }.font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption))
                                     }
                                     Spacer(minLength: 12)
-                                    Picker(device.name, selection: Binding(get: { condition(device) }, set: { setCondition(device, $0) })) {
-                                        Text("Ignore").tag(0); Text("Connected").tag(1); Text("Absent").tag(2)
-                                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                                    Segments(label: device.name, options: [(0, "Ignore"), (1, "Connected"), (2, "Absent")],
+                                             selection: Binding(get: { condition(device) }, set: { setCondition(device, $0) })).fixedSize()
                                 }.padding(.horizontal, 14).padding(.vertical, 9)
                                 if device.id != devices.last?.id { Divider().padding(.leading, 50) }
                             }
@@ -443,7 +442,7 @@ struct RuleEditor: View {
                     .disabled(!store.canEditSavedSettings || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft.requiredDevices.isEmpty && draft.absentDevices.isEmpty))
                     .help(draft.requiredDevices.isEmpty && draft.absentDevices.isEmpty ? "Mark at least one device Connected or Absent" : "")
             }.controlSize(.large).padding(.horizontal, 24).padding(.vertical, 14)
-        }.frame(width: 660).background(Color(nsColor: .windowBackgroundColor))
+        }.font(.custom("SourceSans3-Regular", size: 13)).frame(width: 660).background(Color(nsColor: .windowBackgroundColor))
             .alert("DisplayMind", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.dismissError() } })) {
                 Button("OK", role: .cancel) { store.dismissError() }
             } message: { Text(store.error ?? "") }

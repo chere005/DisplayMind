@@ -99,7 +99,7 @@ struct WindowContent: View {
     @ObservedObject var store: Store
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        MainView(store: store).font(.custom("SourceSans3-Regular", size: 13))
+        MainView(store: store)
             .onAppear {
 				store.openWindow = { DisplayMindWindow.open(using: openWindow) }
                 store.refreshAuthorization()

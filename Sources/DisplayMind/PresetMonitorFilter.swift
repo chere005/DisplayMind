@@ -68,6 +68,7 @@ struct PresetMonitorFilterPanel: View {
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
+        .font(.custom("SourceSans3-Regular", size: 13))
         .padding(16).frame(width: 320)
         .background(Color(nsColor: .windowBackgroundColor))
         .onExitCommand(perform: done)
