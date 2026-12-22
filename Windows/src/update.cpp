@@ -338,6 +338,10 @@ bool UpdateChecker::begin(bool manual) {
 	return true;
 }
 void UpdateChecker::check(bool manual) { if (begin(manual)) finish(); }
+bool UpdateChecker::due() const {
+	const int64_t last = answered, now = config.now();
+	return !last || now < last || now - last >= 24LL * 60 * 60 * 1000;
+}
 void UpdateChecker::finish() {
 	std::optional<ReleaseUpdate> found;
 	std::optional<int64_t> limitedUntil;
@@ -353,6 +357,7 @@ void UpdateChecker::finish() {
 	bool shown;
 	{ std::lock_guard<std::mutex> lock(mutex); shown = manualWaiting || presenting; manualWaiting = false; }
 	if (limitedUntil) { notBefore = *limitedUntil; saveState(); }
+	else if (!failed) answered = config.now();
 	if (found) {
 		bool announce = !shown && notified != found->version;
 		notified = found->version; saveState();

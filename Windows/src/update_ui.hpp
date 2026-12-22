@@ -12,7 +12,7 @@ public:
 	};
 	UpdateController(HINSTANCE instance, HWND main, fs::path dataFolder, bool dark, bool forcedTheme, UINT changedMessage, Hooks hooks);
 	~UpdateController();
-	void start();                 // quiet check now; the owner calls tick() once a day
+	void start();                 // quiet check now; the owner calls tick() every few minutes, which checks once a day
 	void tick();
 	void checkFromMenu();         // manual: shows the window with the result
 	void showAvailable();         // the tray/menu "Install DisplayMind x.y.z…" entry

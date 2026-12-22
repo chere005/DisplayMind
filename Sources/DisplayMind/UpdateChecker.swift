@@ -182,6 +182,7 @@ enum ReleaseFeed {
 	private let notifiedVersionKey = "lastNotifiedUpdateVersion"
 	private let notBeforeKey = "updateCheckNotBefore"
 	private var timer: Timer?
+	private var answered: Date?
 	private let feed: UpdateFeed
 	private let defaults: UserDefaults
 	private var window: UpdateWindow?
@@ -211,11 +212,17 @@ enum ReleaseFeed {
 	/// Quietly at launch and once a day: a newer release posts one notification per version; failures say nothing.
 	func start() {
 		Task { await check() }
-		let interval: TimeInterval = 24 * 60 * 60
-		timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-			Task { @MainActor in await self?.check() }
+		// Timers stop while the Mac sleeps, so a short one asks the clock whether the daily check is due.
+		timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
+			Task { @MainActor in await self?.checkIfDue() }
 		}
-		timer?.tolerance = 60 * 60
+		timer?.tolerance = 60
+	}
+
+	/// The daily check: due a day after the last one that got an answer, so one that failed is tried again at the next step.
+	func checkIfDue(now: Date = Date()) async {
+		if let answered, abs(now.timeIntervalSince(answered)) < 24 * 60 * 60 { return }
+		await check()
 	}
 
 	deinit { timer?.invalidate() }
@@ -266,6 +273,7 @@ enum ReleaseFeed {
 		}
 		let shown = manualWaiting || presenting
 		manualWaiting = false
+		if case .success = outcome { answered = Date() }
 		switch outcome {
 		case .success(let update?):
 			available = update

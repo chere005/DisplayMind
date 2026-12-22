@@ -195,6 +195,23 @@ final class UpdateCheckerTests: XCTestCase {
 		XCTAssertEqual(manual.phase, .current)
 	}
 
+	/// Timers stop while the Mac sleeps, so the daily check goes by the clock; one that failed is tried again.
+	@MainActor func testTheDailyCheckGoesByTheClock() async throws {
+		let checker = checker()
+		var fetches = 0
+		checker.fetch = { _ in fetches += 1; throw FeedError.unavailable }
+		await checker.checkIfDue()
+		await checker.checkIfDue()
+		XCTAssertEqual(fetches, 2)
+		checker.fetch = { _ in fetches += 1; return try self.localList("1.0.0") }
+		await checker.checkIfDue()
+		await checker.checkIfDue()
+		await checker.checkIfDue(now: Date().addingTimeInterval(24 * 60 * 60 - 60))
+		XCTAssertEqual(fetches, 3)
+		await checker.checkIfDue(now: Date().addingTimeInterval(24 * 60 * 60 + 60))
+		XCTAssertEqual(fetches, 4)
+	}
+
 	/// The daily check never replaces a result on screen with "Checking for Updates…".
 	@MainActor func testAQuietCheckLeavesAResultOnScreenAlone() async throws {
 		let checker = checker(presenting: true)

@@ -212,7 +212,7 @@ void UpdateController::ensureDialog() {
 }
 void UpdateController::spawnCheck(bool manual) { auto shared = checker; std::thread([shared, manual] { shared->check(manual); }).detach(); }
 void UpdateController::start() { if (automatic) spawnCheck(false); }
-void UpdateController::tick() { if (automatic) spawnCheck(false); }
+void UpdateController::tick() { if (automatic && checker->due()) spawnCheck(false); }
 void UpdateController::checkFromMenu() {
 	ensureDialog();
 	checker->setPresenting(true);

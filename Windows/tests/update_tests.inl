@@ -103,6 +103,12 @@ static void updateTests(Tests& t) {
 		{ UpdateChecker b(c); b.check(false); expect(calls==1 && b.state().phase==UpdatePhase::idle,"quiet check must wait"); b.check(true); expect(calls==1 && b.state().phase==UpdatePhase::limited,"manual check reports the wait without asking"); }
 		clock+=3600001; c.fetch=[&](const UpdateFeed&,int){ ++calls; return releaseList({}); }; { UpdateChecker d(c); d.check(true); expect(calls==2 && d.state().phase==UpdatePhase::current); }
 	});
+	t.test("update checker is due a day after its last answer, by the clock",[]{
+		UpdateConfig c; c.installedVersion="1.9.0"; int64_t clock=1000000; c.now=[&]{ return clock; }; bool offline=true; const int64_t day=24LL*60*60*1000;
+		c.fetch=[&](const UpdateFeed&,int)->std::string{ if (offline) throw FeedUnavailable("offline"); return releaseList({}); };
+		UpdateChecker a(c); expect(a.due()); a.check(false); expect(a.due(),"a failed check is tried again");
+		offline=false; a.check(false); expect(!a.due()); clock+=day-1; expect(!a.due()); clock+=1; expect(a.due()); a.check(false); expect(!a.due());
+	});
 	t.test("update checker reports an unreachable feed only when asked",[]{
 		UpdateConfig c; c.installedVersion="1.9.0"; c.fetch=[](const UpdateFeed&,int)->std::string{ throw FeedUnavailable("offline"); };
 		UpdateChecker a(c); a.check(false); expect(a.state().phase==UpdatePhase::idle); a.check(true); expect(a.state().phase==UpdatePhase::unreachable);

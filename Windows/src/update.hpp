@@ -97,6 +97,7 @@ class UpdateChecker {
 	bool manualWaiting = false;
 	std::atomic<bool> presenting{false};
 	int64_t notBefore = 0;
+	std::atomic<int64_t> answered{0};       // the last check that got an answer
 	std::string notified;
 	void publish(const std::function<void(UpdateState&)>& change);
 	bool begin(bool manual);
@@ -108,6 +109,8 @@ public:
 	// Blocking: call from a worker thread. A quiet check (launch, daily) says nothing unless it finds an update and is skipped
 	// while the window shows a result; a manual one reports every outcome and joins a check already running.
 	void check(bool manual);
+	// The daily check goes by the clock: window timers stop while the computer sleeps. One that failed stays due.
+	bool due() const;
 	void install();
 	void showAvailable();
 	void dismiss();

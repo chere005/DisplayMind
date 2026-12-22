@@ -1323,7 +1323,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 		}
 		case WM_HARDWARE: case WM_DEVICECHANGE: case WM_DISPLAYCHANGE: if (!self->fixture) SetTimer(w,ID_DEBOUNCE,180,nullptr); return TRUE;
 		case WM_POWERBROADCAST: if (!self->fixture && (a==PBT_APMRESUMEAUTOMATIC || a==PBT_APMRESUMESUSPEND)) { self->gate.reset(); SetTimer(w,ID_DEBOUNCE,180,nullptr); } return TRUE;
-		case WM_TIMER: if (a==ID_DEBOUNCE) { KillTimer(w,ID_DEBOUNCE); self->refresh(); } else if (a==ID_FALLBACK) self->refresh(); else if (a==ID_ATTENTION) self->tick(); else if (a==ID_UPDATE_LAUNCH) { KillTimer(w,ID_UPDATE_LAUNCH); if (self->updates) { self->updates->start(); SetTimer(w,ID_UPDATE_DAILY,24*60*60*1000,nullptr); } } else if (a==ID_UPDATE_DAILY) { if (self->updates) self->updates->tick(); } return 0;
+		case WM_TIMER: if (a==ID_DEBOUNCE) { KillTimer(w,ID_DEBOUNCE); self->refresh(); } else if (a==ID_FALLBACK) self->refresh(); else if (a==ID_ATTENTION) self->tick(); else if (a==ID_UPDATE_LAUNCH) { KillTimer(w,ID_UPDATE_LAUNCH); if (self->updates) { self->updates->start(); SetTimer(w,ID_UPDATE_DAILY,15*60*1000,nullptr); } } else if (a==ID_UPDATE_DAILY) { if (self->updates) self->updates->tick(); } return 0;
 		case WM_WORK: self->finish(reinterpret_cast<WorkResult*>(b)); return 0;
 		case WM_SETTINGCHANGE: if (!self->forceTheme) { self->dark=systemDark(); if (self->updates) self->updates->setDark(self->dark); self->build(); } return 0;
 		case WM_UPDATE: {
