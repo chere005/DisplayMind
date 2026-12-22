@@ -3,6 +3,9 @@
 #include "ui_kit.hpp"
 #include <commctrl.h>
 #include <uxtheme.h>
+#include <vssym32.h>
+#include <vsstyle.h>
+#include <oleacc.h>
 #include <dwmapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -36,7 +39,7 @@ enum Control {
 enum class Page { presets, rules, editor, ruleEditor };
 enum class NameTarget { none, preset, newFolder, folder };
 struct SidebarRow { std::string id; bool heading = false; };
-// One line of the tray menu. The real menu and the --tray-menu preview are both built from this list.
+// One line of the tray menu.
 struct MenuEntry { enum class Kind { item, separator, heading } kind = Kind::item; std::wstring text; int id = 0; bool checked = false, disabled = false; };
 using kit::Palette;
 using kit::palette;
@@ -71,8 +74,26 @@ static void drawText(Graphics& g, const std::wstring& text, RectF rect, float si
 	FontFamily family(L"Source Sans 3", dm::kit::textFonts); Font font(&family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush brush(color(c)); StringFormat f; f.SetTrimming(StringTrimmingEllipsisCharacter); f.SetFormatFlags(StringFormatFlagsLineLimit); if (center) { f.SetAlignment(StringAlignmentCenter); f.SetLineAlignment(StringAlignmentCenter); }
 	g.DrawString(text.c_str(), -1, &font, rect, &f, &brush);
 }
-// Tray menu section headings are owner-drawn disabled items. They sit on whatever background the system menu has and pick
-// a lavender that keeps 4.5:1 contrast on it, light or dark.
+// Windows draws ordinary menu rows in its own font, so the app draws every row of every menu itself, in Source Sans 3.
+struct MenuRow {
+	MSAAMENUINFO spoken{}; // Must stay first: screen readers find the text of an owner-drawn row through it.
+	MenuEntry::Kind kind = MenuEntry::Kind::item;
+	std::wstring label, text, shortcut;
+	bool submenu = false;
+};
+using MenuRows = std::vector<std::unique_ptr<MenuRow>>; // Rows must outlive the menu that points at them.
+static void addMenuRow(MenuRows& rows, HMENU menu, UINT flags, UINT_PTR id, const std::wstring& label, MenuEntry::Kind kind = MenuEntry::Kind::item) {
+	auto row = std::make_unique<MenuRow>();
+	row->kind = kind; row->label = label; row->submenu = (flags & MF_POPUP) != 0;
+	auto tab = label.find(L'\t');
+	row->text = label.substr(0, tab);
+	if (tab != label.npos) row->shortcut = label.substr(tab + 1);
+	row->spoken = {DWORD(MSAA_MENU_SIG), DWORD(row->label.size()), row->label.data()};
+	if (!AppendMenuW(menu, flags | MF_OWNERDRAW, id, reinterpret_cast<LPCWSTR>(row.get()))) throw std::runtime_error("Cannot create menu");
+	rows.push_back(std::move(row));
+}
+static void addMenuSeparator(MenuRows& rows, HMENU menu) { addMenuRow(rows, menu, MF_SEPARATOR, 0, {}, MenuEntry::Kind::separator); }
+// Section headings pick a lavender that keeps 4.5:1 contrast on the menu, light or dark.
 static COLORREF menuSectionColor(COLORREF background) {
 	int luminance = (299 * GetRValue(background) + 587 * GetGValue(background) + 114 * GetBValue(background)) / 1000;
 	return luminance < 128 ? RGB(191,161,242) : RGB(112,69,168);
@@ -84,61 +105,109 @@ static HFONT menuFont(UINT dpi, bool bold) {
 	if (bold) metrics.lfMenuFont.lfWeight = FW_SEMIBOLD;
 	return CreateFontIndirectW(&metrics.lfMenuFont);
 }
-static void drawMenuHeading(HDC dc, const RECT& rc, const std::wstring& text, COLORREF background, HFONT font, int indent) {
-	SetBkMode(dc, TRANSPARENT); auto old = SelectObject(dc, font); SetTextColor(dc, menuSectionColor(background));
-	RECT r = rc; r.left += indent; DrawTextW(dc, text.c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX); SelectObject(dc, old);
+// The system menu's own colors, so high contrast themes keep working.
+struct MenuColors { COLORREF background, text, hot, disabled; };
+static MenuColors menuColors(HTHEME theme) {
+	MenuColors colors{GetSysColor(COLOR_MENU), GetSysColor(COLOR_MENUTEXT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_GRAYTEXT)};
+	if (!theme) return colors;
+	auto themed = [&](int state, COLORREF fallback) { COLORREF c = 0; return SUCCEEDED(GetThemeColor(theme, MENU_POPUPITEM, state, TMT_TEXTCOLOR, &c)) ? c : fallback; };
+	colors.text = themed(MPI_NORMAL, colors.text); colors.hot = themed(MPI_HOT, colors.text); colors.disabled = themed(MPI_DISABLED, colors.disabled);
+	HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen); auto bitmap = CreateCompatibleBitmap(screen, 32, 32); auto old = SelectObject(dc, bitmap);
+	RECT area{0, 0, 32, 32}; FillRect(dc, &area, GetSysColorBrush(COLOR_MENU));
+	if (SUCCEEDED(DrawThemeBackground(theme, dc, MENU_POPUPBACKGROUND, 0, &area, nullptr))) if (auto pixel = GetPixel(dc, 16, 16); pixel != CLR_INVALID) colors.background = pixel;
+	SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(nullptr, screen);
+	return colors;
 }
-static std::wstring headingText(const std::vector<std::wstring>& headings, ULONG_PTR data) { return data >= 1 && data <= headings.size() ? headings[data - 1] : std::wstring(); }
-static void measureMenuItem(HWND window, MEASUREITEMSTRUCT* item, const std::vector<std::wstring>& headings) {
-	UINT dpi = GetDpiForWindow(window); HDC dc = GetDC(window); auto font = menuFont(dpi, true); auto old = SelectObject(dc, font);
-	SIZE size{}; auto text = headingText(headings, item->itemData); GetTextExtentPoint32W(dc, text.c_str(), int(text.size()), &size);
-	SelectObject(dc, old); DeleteObject(font); ReleaseDC(window, dc);
-	item->itemWidth = UINT(size.cx + MulDiv(34, int(dpi), 96)); item->itemHeight = UINT(std::max<int>(size.cy + MulDiv(12, int(dpi), 96), MulDiv(28, int(dpi), 96)));
+static void measureMenuItem(UINT dpi, MEASUREITEMSTRUCT* item) {
+	const auto& row = *reinterpret_cast<const MenuRow*>(item->itemData);
+	auto S = [&](int v) { return MulDiv(v, int(dpi), 96); };
+	if (row.kind == MenuEntry::Kind::separator) { item->itemWidth = 0; item->itemHeight = UINT(S(9)); return; }
+	HDC dc = GetDC(nullptr); auto font = menuFont(dpi, row.kind == MenuEntry::Kind::heading); auto old = SelectObject(dc, font);
+	SIZE text{}, shortcut{};
+	GetTextExtentPoint32W(dc, row.text.c_str(), int(row.text.size()), &text);
+	if (!row.shortcut.empty()) { GetTextExtentPoint32W(dc, row.shortcut.c_str(), int(row.shortcut.size()), &shortcut); shortcut.cx += S(28); }
+	SelectObject(dc, old); DeleteObject(font); ReleaseDC(nullptr, dc);
+	item->itemWidth = UINT(S(30) + text.cx + shortcut.cx + S(24)); item->itemHeight = UINT(std::max<int>(text.cy + S(10), S(28)));
 }
-static void drawMenuItem(HWND window, DRAWITEMSTRUCT* item, const std::vector<std::wstring>& headings) {
-	UINT dpi = GetDpiForWindow(window); COLORREF background = GetSysColor(COLOR_MENU);
-	if (auto theme = OpenThemeData(window, L"MENU")) { DrawThemeBackground(theme, item->hDC, 9, 0, &item->rcItem, nullptr); background = GetPixel(item->hDC, item->rcItem.left + 1, item->rcItem.top + 1); CloseThemeData(theme); }
-	else FillRect(item->hDC, &item->rcItem, GetSysColorBrush(COLOR_MENU));
-	if (background == CLR_INVALID) background = GetSysColor(COLOR_MENU);
-	auto font = menuFont(dpi, true); drawMenuHeading(item->hDC, item->rcItem, headingText(headings, item->itemData), background, font, MulDiv(30, int(dpi), 96)); DeleteObject(font);
-}
-// --tray-menu: the entries the tray would show, drawn with the system menu metrics on a light or dark menu surface.
-static void renderTrayMenuPreview(const std::vector<MenuEntry>& entries, bool dark, const fs::path& png) {
-	UINT dpi = GetDpiForSystem(); auto S = [&](int v) { return MulDiv(v, int(dpi), 96); };
-	COLORREF surface = dark ? RGB(44,44,44) : RGB(242,242,242), text = dark ? RGB(255,255,255) : RGB(0,0,0), grayed = dark ? RGB(150,150,150) : RGB(131,131,131), line = dark ? RGB(84,84,84) : RGB(215,215,215), edge = dark ? RGB(72,72,72) : RGB(200,200,200), outside = dark ? RGB(29,29,31) : RGB(247,248,250);
-	auto regular = menuFont(dpi, false), bold = menuFont(dpi, true);
-	HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
-	int textWidth = 0, itemHeight = S(30), headingHeight = S(30), separatorHeight = S(9), height = 0;
-	auto old = SelectObject(dc, regular);
-	for (const auto& e : entries) {
-		SIZE size{}; SelectObject(dc, e.kind == MenuEntry::Kind::heading ? bold : regular); GetTextExtentPoint32W(dc, e.text.c_str(), int(e.text.size()), &size); textWidth = std::max<int>(textWidth, size.cx);
-		height += e.kind == MenuEntry::Kind::separator ? separatorHeight : e.kind == MenuEntry::Kind::heading ? headingHeight : itemHeight;
+static void drawMenuItem(UINT dpi, const DRAWITEMSTRUCT* item) {
+	const auto& row = *reinterpret_cast<const MenuRow*>(item->itemData);
+	auto S = [&](int v) { return MulDiv(v, int(dpi), 96); };
+	HDC dc = item->hDC; const RECT& box = item->rcItem;
+	bool disabled = (item->itemState & (ODS_GRAYED | ODS_DISABLED)) != 0, hot = (item->itemState & ODS_SELECTED) && row.kind == MenuEntry::Kind::item;
+	auto theme = OpenThemeData(nullptr, L"MENU"); auto colors = menuColors(theme);
+	{ auto brush = CreateSolidBrush(colors.background); FillRect(dc, &box, brush); DeleteObject(brush); }
+	if (hot && (!theme || FAILED(DrawThemeBackground(theme, dc, MENU_POPUPITEM, disabled ? MPI_DISABLEDHOT : MPI_HOT, &box, nullptr)))) { FillRect(dc, &box, GetSysColorBrush(COLOR_HIGHLIGHT)); colors.hot = GetSysColor(COLOR_HIGHLIGHTTEXT); }
+	if (theme) CloseThemeData(theme);
+	if (row.kind == MenuEntry::Kind::separator) {
+		auto mix = [](int back, int front) { return BYTE((back * 4 + front) / 5); };
+		auto brush = CreateSolidBrush(RGB(mix(GetRValue(colors.background), GetRValue(colors.text)), mix(GetGValue(colors.background), GetGValue(colors.text)), mix(GetBValue(colors.background), GetBValue(colors.text))));
+		int y = (box.top + box.bottom) / 2; RECT line{box.left + S(30), y, box.right - S(6), y + 1}; FillRect(dc, &line, brush); DeleteObject(brush);
+		return;
 	}
-	int menuWidth = std::max(S(250), textWidth + S(30) + S(44)), margin = S(18), menuHeight = height + S(10);
-	int width = menuWidth + margin * 2, total = menuHeight + margin * 2;
-	HBITMAP bitmap = CreateCompatibleBitmap(screen, width, total); SelectObject(dc, bitmap);
-	{ HBRUSH brush = CreateSolidBrush(outside); RECT all{0,0,width,total}; FillRect(dc, &all, brush); DeleteObject(brush); }
-	RECT box{margin, margin, margin + menuWidth, margin + menuHeight};
-	{ HBRUSH brush = CreateSolidBrush(surface), border = CreateSolidBrush(edge); FillRect(dc, &box, brush); FrameRect(dc, &box, border); DeleteObject(brush); DeleteObject(border); }
-	SetBkMode(dc, TRANSPARENT);
-	int y = box.top + S(5);
-	for (const auto& e : entries) {
-		if (e.kind == MenuEntry::Kind::separator) {
-			HPEN pen = CreatePen(PS_SOLID, 1, line); auto before = SelectObject(dc, pen); MoveToEx(dc, box.left + S(30), y + separatorHeight / 2, nullptr); LineTo(dc, box.right - S(6), y + separatorHeight / 2); SelectObject(dc, before); DeleteObject(pen);
-			y += separatorHeight; continue;
-		}
-		if (e.kind == MenuEntry::Kind::heading) { RECT r{box.left + 1, y, box.right - 1, y + headingHeight}; drawMenuHeading(dc, r, e.text, surface, bold, S(30)); y += headingHeight; continue; }
-		RECT r{box.left + S(30), y, box.right - S(10), y + itemHeight};
-		SelectObject(dc, regular); SetTextColor(dc, e.disabled ? grayed : text);
-		DrawTextW(dc, e.text.c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-		if (e.checked) { RECT c{box.left + S(8), y, box.left + S(28), y + itemHeight}; DrawTextW(dc, L"\u2713", -1, &c, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX); }
-		y += itemHeight;
+	COLORREF ink = row.kind == MenuEntry::Kind::heading ? menuSectionColor(colors.background) : disabled ? colors.disabled : hot ? colors.hot : colors.text;
+	auto font = menuFont(dpi, row.kind == MenuEntry::Kind::heading); auto old = SelectObject(dc, font);
+	auto mode = SetBkMode(dc, TRANSPARENT); auto before = SetTextColor(dc, ink);
+	RECT text{box.left + S(30), box.top, box.right - S(20), box.bottom};
+	if (!row.shortcut.empty()) DrawTextW(dc, row.shortcut.c_str(), -1, &text, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+	DrawTextW(dc, row.text.c_str(), -1, &text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+	SetTextColor(dc, before); SetBkMode(dc, mode); SelectObject(dc, old); DeleteObject(font);
+	if ((item->itemState & ODS_CHECKED) || row.submenu) {
+		Graphics g(dc); g.SetSmoothingMode(SmoothingModeAntiAlias);
+		float unit = dpi / 96.0f, middle = (box.top + box.bottom) / 2.0f; Pen pen(color(ink), 1.5f * unit);
+		if (item->itemState & ODS_CHECKED) { float x = box.left + 10 * unit; PointF check[]{{x, middle}, {x + 3.5f * unit, middle + 3.5f * unit}, {x + 10 * unit, middle - 4 * unit}}; g.DrawLines(&pen, check, 3); }
+		if (row.submenu) { float x = box.right - 13 * unit; PointF arrow[]{{x, middle - 4 * unit}, {x + 4 * unit, middle}, {x, middle + 4 * unit}}; g.DrawLines(&pen, arrow, 3); }
+	}
+	if (row.submenu) ExcludeClipRect(dc, box.left, box.top, box.right, box.bottom); // Windows would draw a second arrow.
+}
+// Windows cannot match a typed letter to an owner-drawn row: one match runs, several are stepped through.
+static LRESULT menuCharacter(HMENU menu, wchar_t key) {
+	auto lower = [](wchar_t c) { return reinterpret_cast<ULONG_PTR>(CharLowerW(reinterpret_cast<LPWSTR>(static_cast<ULONG_PTR>(c)))); };
+	int count = GetMenuItemCount(menu), highlighted = -1; std::vector<int> matches;
+	for (int i = 0; i < count; ++i) {
+		MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_DATA;
+		if (!GetMenuItemInfoW(menu, UINT(i), TRUE, &info) || !(info.fType & MFT_OWNERDRAW) || !info.dwItemData) continue;
+		if (info.fState & MFS_HILITE) highlighted = i;
+		const auto& row = *reinterpret_cast<const MenuRow*>(info.dwItemData);
+		if (row.kind == MenuEntry::Kind::item && !(info.fState & MFS_DISABLED) && !row.text.empty() && lower(row.text[0]) == lower(key)) matches.push_back(i);
+	}
+	if (matches.empty()) return MAKELRESULT(0, MNC_IGNORE);
+	auto next = std::find_if(matches.begin(), matches.end(), [&](int i) { return i > highlighted; });
+	return MAKELRESULT(next == matches.end() ? matches.front() : *next, matches.size() == 1 ? MNC_EXECUTE : MNC_SELECT);
+}
+static int trackMenu(HWND window, HMENU menu, UINT flags) {
+	auto theme = OpenThemeData(nullptr, L"MENU"); auto brush = CreateSolidBrush(menuColors(theme).background); if (theme) CloseThemeData(theme);
+	MENUINFO info{sizeof(info)}; info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS; info.hbrBack = brush; SetMenuInfo(menu, &info);
+	POINT point{}; GetCursorPos(&point);
+	int choice = TrackPopupMenu(menu, TPM_RETURNCMD | flags, point.x, point.y, 0, window, nullptr);
+	DestroyMenu(menu); DeleteObject(brush);
+	return choice;
+}
+// Previews a menu by measuring and drawing the rows of the real one, so a row left to Windows fails instead of looking right.
+// Windows gives these menus their light colors whichever theme the app uses.
+static void renderMenuPreview(HMENU menu, const fs::path& png) {
+	UINT dpi = GetDpiForSystem(); auto S = [&](int v) { return MulDiv(v, int(dpi), 96); };
+	std::vector<DRAWITEMSTRUCT> rows; int menuWidth = S(250), height = 0;
+	for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+		MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_DATA;
+		if (!GetMenuItemInfoW(menu, UINT(i), TRUE, &info) || !(info.fType & MFT_OWNERDRAW) || !info.dwItemData) throw std::runtime_error("Windows would draw this menu row in its own font");
+		MEASUREITEMSTRUCT size{}; size.CtlType = ODT_MENU; size.itemData = info.dwItemData; measureMenuItem(dpi, &size);
+		DRAWITEMSTRUCT row{}; row.CtlType = ODT_MENU; row.itemData = info.dwItemData; row.rcItem = {0, height, 0, height + int(size.itemHeight)};
+		row.itemState = ((info.fState & MFS_CHECKED) ? ODS_CHECKED : 0u) | ((info.fState & MFS_DISABLED) ? ODS_GRAYED : 0u);
+		rows.push_back(row); height += int(size.itemHeight); menuWidth = std::max(menuWidth, int(size.itemWidth) + S(16));
+	}
+	int margin = S(18), width = menuWidth + margin * 2, total = height + S(10) + margin * 2;
+	auto theme = OpenThemeData(nullptr, L"MENU"); auto colors = menuColors(theme); if (theme) CloseThemeData(theme);
+	HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen); HBITMAP bitmap = CreateCompatibleBitmap(screen, width, total); auto old = SelectObject(dc, bitmap);
+	auto fill = [&](const RECT& area, COLORREF c) { auto brush = CreateSolidBrush(c); FillRect(dc, &area, brush); DeleteObject(brush); };
+	RECT box{margin, margin, margin + menuWidth, total - margin}, inside = box; InflateRect(&inside, -1, -1);
+	fill({0, 0, width, total}, RGB(247,248,250)); fill(box, RGB(200,200,200)); fill(inside, colors.background);
+	for (auto& row : rows) {
+		row.hDC = dc; OffsetRect(&row.rcItem, 0, box.top + S(5)); row.rcItem.left = box.left + 1; row.rcItem.right = box.right - 1;
+		int state = SaveDC(dc); drawMenuItem(dpi, &row); RestoreDC(dc, state);
 	}
 	SelectObject(dc, old);
-	{ Bitmap image(bitmap, nullptr); CLSID encoder{}; UINT size = 0, count = 0; GetImageEncodersSize(&count, &size); std::vector<BYTE> data(size); auto codecs = reinterpret_cast<ImageCodecInfo*>(data.data()); GetImageEncoders(count, size, codecs);
-	  for (UINT i = 0; i < count; ++i) if (std::wstring(codecs[i].MimeType) == L"image/png") encoder = codecs[i].Clsid;
-	  fs::create_directories(png.parent_path()); if (image.Save(png.c_str(), &encoder, nullptr) != Ok) throw std::runtime_error("Cannot save preview PNG"); }
-	DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(nullptr, screen); DeleteObject(regular); DeleteObject(bold);
+	{ Bitmap image(bitmap, nullptr); kit::saveBitmapPng(image, png); }
+	DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(nullptr, screen);
 }
 struct WorkResult { bool refresh = false, automatic = false; int64_t until = 0; Hardware hardware; std::string error, note, transaction, preset; };
 class Window {
@@ -179,7 +248,7 @@ public:
 	HICON icon = nullptr, smallIcon = nullptr;
 	std::unique_ptr<UpdateController> updates;
 	std::string offeredVersion, previewUpdate;
-	std::vector<std::wstring> menuHeadings;
+	MenuRows menuRows;
 	std::thread worker;
 	int width = 1180, height = 820, scroll = 0, totalHeight = 0;
 	float dpi = 1;
@@ -281,8 +350,12 @@ public:
 	void rememberHardware(bool rememberNew);
 	void startNameEdit(NameTarget target, const std::string& id, const std::string& name);
 	void saveName();
-	void menu(bool trayMenu = false, const std::string& folderId = {});
+	void menu(bool tray = false, const std::string& folderId = {});
 	std::vector<MenuEntry> trayEntries() const;
+	HMENU trayMenu();
+	HMENU presetMenu();
+	HMENU folderMenu(const std::string& folderId);
+	HMENU placeMenu(std::vector<std::pair<int,int>>& positions);
 	// Moves the selected preset within its folder as the sidebar shows it (display filter respected).
 	bool moveSelected(int delta, bool dryRun) {
 		if (!selectedPreset() || readOnly || locked()) return false;
@@ -860,62 +933,74 @@ std::vector<MenuEntry> Window::trayEntries() const {
 	item(L"Quit", C_QUIT, false, busy);
 	return entries;
 }
-void Window::menu(bool trayMenu, const std::string& folderId) {
-	HMENU menu = CreatePopupMenu();
-	menuHeadings.clear();
-	auto escaped = [](const std::wstring& text) { std::wstring out; for (auto c : text) { if (c == L'&') out += L'&'; out += c; } return out; };
-	if (!folderId.empty()) {
-		auto shown = std::find_if(settings.folders.begin(), settings.folders.end(), [&](const PresetFolder& f) { return f.id == folderId; });
-		if (shown != settings.folders.end()) {
-			AppendMenuW(menu, MF_STRING | (shown->showInMenu ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0), C_FOLDER_TRAY, L"Show in tray menu");
-			AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		}
-		AppendMenuW(menu, MF_STRING | (locked() || readOnly ? MF_GRAYED : 0), C_FOLDER_RENAME, L"Rename folder…");
-		AppendMenuW(menu, MF_STRING | (locked() || readOnly ? MF_GRAYED : 0), C_FOLDER_REMOVE, L"Remove folder…");
-	} else if (trayMenu) {
-		for (const auto& entry : trayEntries()) {
-			if (entry.kind == MenuEntry::Kind::separator) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-			else if (entry.kind == MenuEntry::Kind::heading) {
-				menuHeadings.push_back(entry.text);
-				AppendMenuW(menu, MF_OWNERDRAW | MF_DISABLED, 0, reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(menuHeadings.size())));
-			} else AppendMenuW(menu, MF_STRING | (entry.checked ? MF_CHECKED : 0) | (entry.disabled ? MF_GRAYED : 0), entry.id, escaped(entry.text).c_str());
-		}
-	} else {
-		if (auto p = selectedPreset(); p && !readOnly && !locked()) {
-			AppendMenuW(menu, MF_STRING, C_RENAME, L"Rename preset…");
-			AppendMenuW(menu, MF_STRING, C_DUPLICATE, L"Duplicate preset");
-			AppendMenuW(menu, MF_STRING, C_DELETE, L"Delete preset");
-			if (!settings.folders.empty()) {
-				HMENU folders = CreatePopupMenu();
-				AppendMenuW(folders, MF_STRING | (p->folder.empty() ? MF_CHECKED : 0), C_MOVE_PRESET, L"Ungrouped");
-				for (size_t i = 0; i < settings.folders.size(); ++i) {
-					const auto& group = settings.folders[i];
-					AppendMenuW(folders, MF_STRING | (p->folder == group.id ? MF_CHECKED : 0), C_MOVE_PRESET+i+1, escaped(wide(group.name)).c_str());
-				}
-				AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(folders), L"Move to folder");
-			}
-			AppendMenuW(menu, MF_STRING | (moveSelected(-1, true) ? 0 : MF_GRAYED), C_PRESET_UP, L"Move up\tAlt+Up");
-			AppendMenuW(menu, MF_STRING | (moveSelected(1, true) ? 0 : MF_GRAYED), C_PRESET_DOWN, L"Move down\tAlt+Down");
-			AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		}
-		AppendMenuW(menu, MF_STRING, C_SYSTEM_DISPLAY, L"Windows display settings");
-		AppendMenuW(menu, MF_STRING, C_DIAGNOSTICS, L"Save diagnostics…");
-		if (recoveryFailed) AppendMenuW(menu, MF_STRING, C_RETRY_RECOVERY, L"Retry recovery");
-		if (!error.empty()) {
-			AppendMenuW(menu, MF_STRING, C_ERROR_DETAILS, L"Error details");
-			AppendMenuW(menu, MF_STRING, C_DISMISS, L"Dismiss error");
-		}
-		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-		if (!offeredVersion.empty()) AppendMenuW(menu, MF_STRING, C_UPDATE_INSTALL, (L"Install DisplayMind " + wide(offeredVersion) + L"…").c_str());
-		AppendMenuW(menu, MF_STRING | (updates ? 0 : MF_GRAYED), C_UPDATE_CHECK, L"Check for updates…");
-		AppendMenuW(menu, MF_STRING | (settings.checkUpdates ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0), C_UPDATE_AUTO, L"Check for updates automatically");
-		AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"DisplayMind " DM_VERSION_WIDE);
+HMENU Window::folderMenu(const std::string& folderId) {
+	HMENU menu = CreatePopupMenu(); menuRows.clear();
+	auto shown = std::find_if(settings.folders.begin(), settings.folders.end(), [&](const PresetFolder& f) { return f.id == folderId; });
+	if (shown != settings.folders.end()) {
+		addMenuRow(menuRows, menu, (shown->showInMenu ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0), C_FOLDER_TRAY, L"Show in tray menu");
+		addMenuSeparator(menuRows, menu);
 	}
-	POINT point{};
-	GetCursorPos(&point);
+	UINT locks = locked() || readOnly ? MF_GRAYED : 0;
+	addMenuRow(menuRows, menu, locks, C_FOLDER_RENAME, L"Rename folder…");
+	addMenuRow(menuRows, menu, locks, C_FOLDER_REMOVE, L"Remove folder…");
+	return menu;
+}
+HMENU Window::trayMenu() {
+	HMENU menu = CreatePopupMenu(); menuRows.clear();
+	for (const auto& entry : trayEntries()) {
+		UINT flags = entry.kind == MenuEntry::Kind::separator ? MF_SEPARATOR : entry.kind == MenuEntry::Kind::heading ? MF_DISABLED : (entry.checked ? MF_CHECKED : 0) | (entry.disabled ? MF_GRAYED : 0);
+		addMenuRow(menuRows, menu, flags, UINT_PTR(entry.id), entry.text, entry.kind);
+	}
+	return menu;
+}
+HMENU Window::presetMenu() {
+	HMENU menu = CreatePopupMenu(); menuRows.clear();
+	auto item = [&](const std::wstring& text, int id, UINT flags = 0) { addMenuRow(menuRows, menu, flags, UINT_PTR(id), text); };
+	if (auto p = selectedPreset(); p && !readOnly && !locked()) {
+		item(L"Rename preset…", C_RENAME);
+		item(L"Duplicate preset", C_DUPLICATE);
+		item(L"Delete preset", C_DELETE);
+		if (!settings.folders.empty()) {
+			HMENU folders = CreatePopupMenu();
+			addMenuRow(menuRows, folders, p->folder.empty() ? MF_CHECKED : 0, C_MOVE_PRESET, L"Ungrouped");
+			for (size_t i = 0; i < settings.folders.size(); ++i) {
+				const auto& group = settings.folders[i];
+				addMenuRow(menuRows, folders, p->folder == group.id ? MF_CHECKED : 0, C_MOVE_PRESET+i+1, wide(group.name));
+			}
+			addMenuRow(menuRows, menu, MF_POPUP, reinterpret_cast<UINT_PTR>(folders), L"Move to folder");
+		}
+		item(L"Move up\tAlt+Up", C_PRESET_UP, moveSelected(-1, true) ? 0 : MF_GRAYED);
+		item(L"Move down\tAlt+Down", C_PRESET_DOWN, moveSelected(1, true) ? 0 : MF_GRAYED);
+		addMenuSeparator(menuRows, menu);
+	}
+	item(L"Windows display settings", C_SYSTEM_DISPLAY);
+	item(L"Save diagnostics…", C_DIAGNOSTICS);
+	if (recoveryFailed) item(L"Retry recovery", C_RETRY_RECOVERY);
+	if (!error.empty()) {
+		item(L"Error details", C_ERROR_DETAILS);
+		item(L"Dismiss error", C_DISMISS);
+	}
+	addMenuSeparator(menuRows, menu);
+	if (!offeredVersion.empty()) item(L"Install DisplayMind " + wide(offeredVersion) + L"…", C_UPDATE_INSTALL);
+	item(L"Check for updates…", C_UPDATE_CHECK, updates ? 0 : MF_GRAYED);
+	item(L"Check for updates automatically", C_UPDATE_AUTO, (settings.checkUpdates ? MF_CHECKED : 0) | (readOnly ? MF_GRAYED : 0));
+	item(L"DisplayMind " DM_VERSION_WIDE, 0, MF_GRAYED);
+	return menu;
+}
+HMENU Window::placeMenu(std::vector<std::pair<int,int>>& positions) {
+	HMENU menu = CreatePopupMenu(); menuRows.clear();
+	const auto& d = draft.displays[displayIndex];
+	for (const auto& a : draft.displays) if (a.id != d.id && a.enabled && a.mirror.empty())
+		for (const auto& [title, position] : std::vector<std::pair<std::wstring, std::pair<int,int>>>{{L"Right of ",{a.x+a.mode.width,a.y}},{L"Left of ",{a.x-d.mode.width,a.y}},{L"Above ",{a.x,a.y-d.mode.height}},{L"Below ",{a.x,a.y+a.mode.height}}}) {
+			positions.push_back(position);
+			addMenuRow(menuRows, menu, 0, positions.size(), title + wide(a.name));
+		}
+	return menu;
+}
+void Window::menu(bool tray, const std::string& folderId) {
+	auto popup = !folderId.empty() ? folderMenu(folderId) : tray ? trayMenu() : presetMenu();
 	SetForegroundWindow(hwnd);
-	auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd, nullptr);
-	DestroyMenu(menu);
+	auto choice = trackMenu(hwnd, popup, TPM_RIGHTBUTTON);
 	if (choice && folderId.empty()) command(int(choice), MenuCommand);
 	if (choice && !folderId.empty()) {
 		auto next = settings;
@@ -1016,9 +1101,8 @@ void Window::command(int id, int code) {
 		}
 		else if (id==C_MAIN) { updateDisplay(); draft.name=narrow(textOf(ctl(C_NAME))); makeMain(draft.displays,draft.displays[displayIndex].id); build(); }
 		else if (id==C_PLACE) {
-			updateDisplay(); HMENU menu=CreatePopupMenu(); int n=1; std::vector<std::pair<int,int>> positions; const auto& d=draft.displays[displayIndex];
-			for (const auto& a:draft.displays) if (a.id!=d.id && a.enabled && a.mirror.empty()) for (auto [title,pos]:std::vector<std::pair<std::wstring,std::pair<int,int>>>{{L"Right of ",{a.x+a.mode.width,a.y}},{L"Left of ",{a.x-d.mode.width,a.y}},{L"Above ",{a.x,a.y-d.mode.height}},{L"Below ",{a.x,a.y+a.mode.height}}}) { AppendMenuW(menu,MF_STRING,n++,(title+wide(a.name)).c_str()); positions.push_back(pos); }
-			POINT point{}; GetCursorPos(&point); int choice=TrackPopupMenu(menu,TPM_RETURNCMD,point.x,point.y,0,hwnd,nullptr); DestroyMenu(menu); if (choice>0 && choice<=int(positions.size())) { draft.displays[displayIndex].x=positions[choice-1].first; draft.displays[displayIndex].y=positions[choice-1].second; draft.name=narrow(textOf(ctl(C_NAME))); build(); }
+			updateDisplay(); std::vector<std::pair<int,int>> positions; auto popup=placeMenu(positions);
+			int choice=trackMenu(hwnd,popup,0); if (choice>0 && choice<=int(positions.size())) { draft.displays[displayIndex].x=positions[choice-1].first; draft.displays[displayIndex].y=positions[choice-1].second; draft.name=narrow(textOf(ctl(C_NAME))); build(); }
 		}
 		else if ((id==C_AUDIO_IN || id==C_AUDIO_OUT) && code==CBN_SELCHANGE) { auto& ids=id==C_AUDIO_IN ? inputIds : outputIds; int i=selection(id); if (i>=0 && i<int(ids.size())) { (id==C_AUDIO_IN ? draft.audio.input : draft.audio.output)=ids[i]; auto& name=id==C_AUDIO_IN ? draft.inputName : draft.outputName; auto device=std::find_if(hardware.audioDevices.begin(),hardware.audioDevices.end(),[&](const auto& a) { return a.id==ids[i]; }); if (device!=hardware.audioDevices.end()) name=device->name; else if (ids[i].empty()) name.clear(); } }
 		else if (id==C_NAME && code==EN_CHANGE) { if (page==Page::editor) draft.name=narrow(textOf(ctl(id))); if (page==Page::ruleEditor) draftRule.name=narrow(textOf(ctl(id))); }
@@ -1166,7 +1250,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 		}
 		case WM_DRAWITEM: {
 			auto item=reinterpret_cast<DRAWITEMSTRUCT*>(b);
-			if (item->CtlType==ODT_MENU) { drawMenuItem(w,item,self->menuHeadings); return TRUE; } Graphics g(item->hDC); g.SetSmoothingMode(SmoothingModeAntiAlias); auto c=self->colors(); RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left-1),float(item->rcItem.bottom-item->rcItem.top-1));
+			if (item->CtlType==ODT_MENU) { drawMenuItem(GetDpiForWindow(w),item); return TRUE; } Graphics g(item->hDC); g.SetSmoothingMode(SmoothingModeAntiAlias); auto c=self->colors(); RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left-1),float(item->rcItem.bottom-item->rcItem.top-1));
 			if (item->CtlType==ODT_COMBOBOX) {
 				SolidBrush brush(color((item->itemState & ODS_SELECTED) ? c.selection : c.card)); g.FillRectangle(&brush,r);
 				std::wstring text;
@@ -1196,9 +1280,10 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 				if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC,&item->rcItem);
 			} return TRUE;
 		}
+		case WM_MENUCHAR: return menuCharacter(reinterpret_cast<HMENU>(b),wchar_t(LOWORD(a)));
 		case WM_MEASUREITEM: {
 			auto item = reinterpret_cast<MEASUREITEMSTRUCT*>(b);
-			if (item->CtlType==ODT_MENU) { measureMenuItem(w,item,self->menuHeadings); return TRUE; }
+			if (item->CtlType==ODT_MENU) { measureMenuItem(GetDpiForWindow(w),item); return TRUE; }
 			bool heading = item->CtlID == C_PRESETS && item->itemID < self->sidebarRows.size() && self->sidebarRows[item->itemID].heading;
 			item->itemHeight = self->px(item->CtlType == ODT_COMBOBOX ? 26 : heading ? 31 : 54);
 			return TRUE;
@@ -1311,15 +1396,21 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 		app.settings.presets[1].folder = "fixture:travel";
 		app.filterOpen = has(L"--filter");
 	}
-	if (has(L"--tray-menu") && has(L"--render-preview")) {
+	const auto shownMenu = value(L"--menu"); // tray, more, move, folder or place
+	if (!shownMenu.empty() && has(L"--render-preview")) {
 		if (!has(L"--flat")) {
 			auto& s=app.settings; auto extra=s.presets[0]; extra.id="fixture:meeting"; extra.name="Meeting room"; extra.displays.resize(1); s.presets.push_back(extra);
-			s.folders={{"fixture:work","Work",false,true},{"fixture:travel","Travel",false,!has(L"--hide-folder")}};
+			s.folders={{"fixture:work","Work & home",false,true},{"fixture:travel","Travel",false,!has(L"--hide-folder")}};
 			s.presets[0].folder="fixture:work"; s.presets[1].folder="fixture:work"; s.presets[2].folder="fixture:travel";
 		}
 		if (has(L"--update")) app.previewUpdate = ReleaseUpdate::preview().version;
 		if (has(L"--pending")) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }
-		renderTrayMenuPreview(app.trayEntries(),app.dark,value(L"--render-preview")); return 0;
+		app.draft = app.settings.presets.front(); app.displayIndex = 1; std::vector<std::pair<int,int>> positions;
+		HMENU menu = shownMenu==L"tray" ? app.trayMenu() : shownMenu==L"folder" ? app.folderMenu("fixture:work") : shownMenu==L"place" ? app.placeMenu(positions) : shownMenu==L"more" || shownMenu==L"move" ? app.presetMenu() : nullptr;
+		if (!menu) throw std::runtime_error("Pass tray, more, move, folder or place to --menu");
+		HMENU part = menu;
+		if (shownMenu==L"move") for (int i=0; i<GetMenuItemCount(menu); ++i) if (auto folders=GetSubMenu(menu,i)) part=folders;
+		renderMenuPreview(part,value(L"--render-preview")); DestroyMenu(menu); return 0;
 	}
 	if (has(L"--unavailable") && preview && !app.hardware.displays.empty()) { app.hardware.displays.pop_back(); }
 	if (has(L"--pending") && preview) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }

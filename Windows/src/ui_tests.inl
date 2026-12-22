@@ -194,5 +194,43 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		app.command(C_PRESET_DOWN, MenuCommand);
 		expect(app.settings.presets[2].id == moved && app.settings.presets[1].folder == "fixture:work" && !app.moveSelected(1, true), "Move down crossed a folder boundary");
 	});
+	test("every menu row is drawn in Source Sans 3 and keeps its spoken text", [&] {
+		for (bool bold : {false, true}) {
+			HDC dc = GetDC(nullptr); auto font = menuFont(96, bold); auto old = SelectObject(dc, font); wchar_t face[LF_FACESIZE]{}; GetTextFaceW(dc, LF_FACESIZE, face);
+			SelectObject(dc, old); DeleteObject(font); ReleaseDC(nullptr, dc);
+			expect(std::wstring(face) == L"Source Sans 3", "The menu font is not loaded");
+		}
+		app.settings = demoSettings(); app.page = Page::presets; app.selected = app.settings.presets[0].id;
+		app.settings.folders = {{"fixture:work", "Work & home"}}; app.settings.presets[1].folder = "fixture:work"; app.build();
+		int rows = 0, submenus = 0;
+		std::function<void(HMENU)> check = [&](HMENU menu) {
+			expect(GetMenuItemCount(menu) > 0, "Empty menu");
+			for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+				MENUITEMINFOW info{sizeof(info)}; info.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_SUBMENU;
+				expect(GetMenuItemInfoW(menu, UINT(i), TRUE, &info) && (info.fType & MFT_OWNERDRAW) && info.dwItemData, "Windows draws a menu row in its own font");
+				const auto& spoken = *reinterpret_cast<const MSAAMENUINFO*>(info.dwItemData); const auto& row = *reinterpret_cast<const MenuRow*>(info.dwItemData);
+				bool separator = (info.fType & MFT_SEPARATOR) != 0;
+				expect(spoken.dwMSAASignature == DWORD(MSAA_MENU_SIG) && std::wstring(spoken.pszWText, spoken.cchWText) == row.label && row.label.empty() == separator, "Screen readers cannot read a menu row");
+				MEASUREITEMSTRUCT size{}; size.CtlType = ODT_MENU; size.itemData = info.dwItemData; SendMessageW(app.hwnd, WM_MEASUREITEM, 0, reinterpret_cast<LPARAM>(&size));
+				expect(size.itemHeight > 0 && (separator || size.itemWidth > 0), "A menu row has no size");
+				++rows; if (info.hSubMenu) { ++submenus; expect(row.submenu, "A submenu has no arrow"); check(info.hSubMenu); }
+			}
+		};
+		app.startEditor(app.settings.presets[0]); app.displayIndex = 1; std::vector<std::pair<int,int>> positions;
+		auto place = app.placeMenu(positions); check(place); expect(size_t(GetMenuItemCount(place)) == positions.size(), "Place beside lost a position"); DestroyMenu(place);
+		app.command(C_CANCEL, 0);
+		for (auto build : {&Window::trayMenu, &Window::presetMenu}) { auto menu = (app.*build)(); check(menu); DestroyMenu(menu); }
+		auto folder = app.folderMenu("fixture:work"); check(folder); DestroyMenu(folder);
+		expect(rows > 20 && submenus == 1, "A menu was not checked");
+	});
+	test("a typed letter finds its menu row", [&] {
+		MenuRows rows; HMENU menu = CreatePopupMenu();
+		addMenuRow(rows, menu, MF_DISABLED, 0, L"Desk", MenuEntry::Kind::heading); addMenuRow(rows, menu, 0, 1, L"Desk one"); addMenuRow(rows, menu, MF_GRAYED, 2, L"Desk off"); addMenuRow(rows, menu, 0, 3, L"desk two"); addMenuSeparator(rows, menu); addMenuRow(rows, menu, 0, 4, L"Quit");
+		auto typed = [&](wchar_t key) { return SendMessageW(app.hwnd, WM_MENUCHAR, MAKEWPARAM(key, MF_POPUP), reinterpret_cast<LPARAM>(menu)); };
+		bool first = typed(L'd') == MAKELRESULT(1, MNC_SELECT), only = typed(L'Q') == MAKELRESULT(5, MNC_EXECUTE), none = HIWORD(typed(L'z')) == MNC_IGNORE;
+		MENUITEMINFOW lit{sizeof(lit)}; lit.fMask = MIIM_STATE; lit.fState = MFS_HILITE; SetMenuItemInfoW(menu, 1, TRUE, &lit); bool second = typed(L'D') == MAKELRESULT(3, MNC_SELECT);
+		DestroyMenu(menu);
+		expect(first && only && none && second, "Typing a letter chose the wrong menu row");
+	});
 	atomicWrite(report,Json(Json::Object{{"passed",int(results.size())-failed},{"failed",failed},{"results",results},{"fixtureBackendsOnly",true},{"liveDisplayWrites",0}}).dump()+"\n"); return failed ? 1 : 0;
 }

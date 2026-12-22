@@ -18,7 +18,7 @@ function Assert-TrayPreview([string]$Path, [int]$MinimumRows) {
 	Add-Type -AssemblyName System.Drawing
 	$image = [System.Drawing.Bitmap]::new($Path)
 	try {
-		if ($image.Width -lt 286 -or $image.Height -lt 200) { throw "Undersized menu: $Path" }
+		if ($image.Width -lt 286 -or $image.Height -lt 120) { throw "Undersized menu: $Path" }
 		$background = $image.GetPixel(25, 25).GetBrightness()
 		$rows = 0
 		$height = 0
@@ -55,7 +55,8 @@ $screens = @(
 	@('rule-editor', '--rule-editor'), @('empty', '--empty'),
 	@('pending', '--pending'), @('unavailable', '--unavailable'),
 	@('long', '--long'), @('many', '--many'), @('folders', '--folders'), @('filter', '--folders', '--filter'),
-	@('tray-menu', '--tray-menu', '--update', '--pending'), @('tray-menu-folder-hidden', '--tray-menu', '--hide-folder'), @('tray-menu-flat', '--tray-menu', '--flat')
+	@('tray-menu', '--menu', 'tray', '--update', '--pending'), @('tray-menu-folder-hidden', '--menu', 'tray', '--hide-folder'), @('tray-menu-flat', '--menu', 'tray', '--flat'),
+	@('more-menu', '--menu', 'more'), @('move-menu', '--menu', 'move'), @('folder-menu', '--menu', 'folder'), @('place-menu', '--menu', 'place')
 )
 foreach ($state in @('checking','current','available','installing','verifying','relaunching','failed','limited','unreachable')) { $screens += ,@("update-$state", '--update-dialog', $state) }
 $rendered = 0
@@ -69,6 +70,8 @@ foreach ($theme in @('light','dark')) {
 		if ($screen[0] -eq 'tray-menu-flat') { Assert-TrayPreview $file.FullName 5 }
 		elseif ($screen[0] -eq 'tray-menu-folder-hidden') { Assert-TrayPreview $file.FullName 6 }
 		elseif ($screen[0] -eq 'tray-menu') { Assert-TrayPreview $file.FullName 12 }
+		elseif ($screen[0] -eq 'more-menu') { Assert-TrayPreview $file.FullName 8 }
+		elseif ($screen[0] -like '*-menu') { Assert-TrayPreview $file.FullName 3 }
 		elseif ($file.Length -lt 4000) { throw "Preview looks incomplete: $name" }
 		$rendered++
 	}

@@ -97,7 +97,7 @@ Useful commands:
 .\dist\DisplayMind.exe --diagnostics C:\temp\hardware.json
 ```
 
-Additional preview states: `--rules`, `--rule-editor`, `--editor --sound`, `--editor --wireless`, `--empty`, `--pending`, `--unavailable`, `--long`, `--many`, `--folders`, `--tray-menu [--update] [--pending] [--flat] [--hide-folder]` (a simulation of the tray menu from the same entry model) and `--update-dialog <state>`. The setup renders its pages with `DisplayMind-Setup.exe --preview <welcome|upgrade|installing|done|error|busy|uninstall|uninstalling|removed> [--dark] --render <png>`. Previews use synthetic data in a separate temporary directory. `--data-dir <folder>` selects a data folder explicitly.
+Additional preview states: `--rules`, `--rule-editor`, `--editor --sound`, `--editor --wireless`, `--empty`, `--pending`, `--unavailable`, `--long`, `--many`, `--folders`, `--menu <tray|more|move|folder|place> [--update] [--pending] [--flat] [--hide-folder]` (with `--render-preview`: the rows of the real menu, drawn by the code that draws them on screen) and `--update-dialog <state>`. The setup renders its pages with `DisplayMind-Setup.exe --preview <welcome|upgrade|installing|done|error|busy|uninstall|uninstalling|removed> [--dark] --render <png>`. Previews use synthetic data in a separate temporary directory. `--data-dir <folder>` selects a data folder explicitly.
 
 ## Implementation and source
 
