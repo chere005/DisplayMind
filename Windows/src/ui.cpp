@@ -350,7 +350,7 @@ public:
 	void rememberHardware(bool rememberNew);
 	void startNameEdit(NameTarget target, const std::string& id, const std::string& name);
 	void saveName();
-	void menu(bool tray = false, const std::string& folderId = {});
+	void menu(bool fromTray = false, const std::string& folderId = {});
 	std::vector<MenuEntry> trayEntries() const;
 	HMENU trayMenu();
 	HMENU presetMenu();
@@ -997,8 +997,8 @@ HMENU Window::placeMenu(std::vector<std::pair<int,int>>& positions) {
 		}
 	return menu;
 }
-void Window::menu(bool tray, const std::string& folderId) {
-	auto popup = !folderId.empty() ? folderMenu(folderId) : tray ? trayMenu() : presetMenu();
+void Window::menu(bool fromTray, const std::string& folderId) {
+	auto popup = !folderId.empty() ? folderMenu(folderId) : fromTray ? trayMenu() : presetMenu();
 	SetForegroundWindow(hwnd);
 	auto choice = trackMenu(hwnd, popup, TPM_RIGHTBUTTON);
 	if (choice && folderId.empty()) command(int(choice), MenuCommand);
