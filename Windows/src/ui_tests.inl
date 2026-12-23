@@ -88,6 +88,7 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		auto none=app.settings; none.rules.clear(); app.persist(none); app.build();
 		expect(!app.settings.automatic && (state(C_AUTOMATIC)&MF_GRAYED) && !(state(C_AUTOMATIC)&MF_CHECKED) && !inTray(),"Without a rule automatic switching is still offered");
 		app.command(C_AUTOMATIC,MenuCommand); expect(!app.settings.automatic,"Automatic switching went on without a rule");
+		app.command(C_RULES,MenuCommand); expect(!app.ctl(C_AUTOMATIC),"The empty rules page shows a switch that does nothing"); app.command(C_RULES_DONE,0);
 		app.persist(kept); app.build();
 	});
 	test("native Apply verifies before offering Revert",[&] {

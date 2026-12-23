@@ -441,7 +441,7 @@ void Window::build() {
 		EnableWindow(ctl(C_APPLY), p && canApply() && unavailable(*p, hardware).empty());
 		EnableWindow(ctl(C_EDIT), p && !locked() && !readOnly);
 	} else if (page == Page::rules) {
-		check(L"Automatic switching",settings.automatic,C_AUTOMATIC,right-326,29,168); EnableWindow(ctl(C_AUTOMATIC),!settings.rules.empty());
+		if (!settings.rules.empty()) check(L"Automatic switching",settings.automatic,C_AUTOMATIC,right-326,29,168);
 		button(L"＋  New rule",C_NEW_RULE,right-142,26,142);
 		auto list = add(WC_LISTVIEWW,L"Connection rules in priority order",C_RULE_LIST,left,122,content,footer-196,LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP | WS_BORDER);
 		ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_CHECKBOXES);
@@ -565,8 +565,7 @@ void Window::paint(HDC dc) {
 				}
 			}
 		} else if (page == Page::rules) {
-			drawText(g,L"Connection rules",RectF(float(left),22,float(content-200),40),28,c.text,true); drawText(g,settings.automatic || settings.rules.empty() ? L"Rules run in order. The first matching, verified preset wins." : L"Automatic switching is off, so no rule runs.",RectF(float(left),93,float(content),24),14,c.secondary);
-			if (settings.rules.empty()) drawText(g,L"Create a rule for your desk, dock or presentation display.",RectF(float(left+30),290,float(content-60),90),20,c.secondary,false,true);
+			drawText(g,L"Connection rules",RectF(float(left),22,float(content-200),40),28,c.text,true); drawText(g,settings.rules.empty() ? L"Create a rule for your desk, dock or presentation display." : settings.automatic ? L"Rules run in order. The first matching, verified preset wins." : L"Automatic switching is off, so no rule runs.",RectF(float(left),93,float(content),24),14,c.secondary);
 		} else {
 			drawText(g,page == Page::editor ? L"Edit preset" : L"Edit rule",RectF(28,26,160,36),24,c.text,true);
 		}
