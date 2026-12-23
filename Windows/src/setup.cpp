@@ -351,9 +351,10 @@ void deleteSelfLater(const Environment& e) {
 	auto folder = fs::path(self).parent_path();
 	if (folder.filename().wstring().rfind(L"DisplayMind-uninstall-", 0) != 0) return;
 	// The first-stage Uninstall.exe in the install folder is still running until this process ends; the shell waits for it.
+	// A hidden console, not a detached one: ping inherits it. With none to inherit, Windows opens a window for ping.
 	std::wstring command = L"cmd.exe /d /c ping -n 4 127.0.0.1 >nul & del /f /q \"" + e.uninstaller().wstring() + L"\" & rd \"" + e.install.wstring() + L"\" & rd /s /q \"" + folder.wstring() + L"\"";
 	STARTUPINFOW si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; PROCESS_INFORMATION pi{};
-	if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+	if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 }
 
 // ---- the window ----
