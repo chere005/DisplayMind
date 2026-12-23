@@ -78,6 +78,18 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		app.command(C_AUTOMATIC, MenuCommand);
 		expect(app.settings.automatic != old && app.checked(C_AUTOMATIC) == app.settings.automatic, "Tray and sidebar automation controls did not stay in sync");
 	});
+	test("connection rules and automatic switching sit behind the ••• menu",[&] {
+		auto kept=app.settings; auto state=[&](int id) { auto menu=app.presetMenu(); auto flags=GetMenuState(menu,id,MF_BYCOMMAND); DestroyMenu(menu); return flags; };
+		auto inTray=[&] { auto rows=app.trayEntries(); return std::any_of(rows.begin(),rows.end(),[](const auto& e) { return e.id==C_AUTOMATIC; }); };
+		app.command(C_RULES,MenuCommand); expect(app.page==Page::rules && app.ctl(C_AUTOMATIC),"The menu did not open the rules with their switch");
+		app.command(C_RULES_DONE,0); expect(app.page==Page::presets && !app.ctl(C_RULES) && !app.ctl(C_AUTOMATIC),"The sidebar still shows the rule controls");
+		if (!app.settings.automatic) app.command(C_AUTOMATIC,MenuCommand);
+		expect(state(C_RULES)!=UINT(-1) && (state(C_AUTOMATIC)&MF_CHECKED) && inTray(),"The menu does not show automatic switching as on");
+		auto none=app.settings; none.rules.clear(); app.persist(none); app.build();
+		expect(!app.settings.automatic && (state(C_AUTOMATIC)&MF_GRAYED) && !(state(C_AUTOMATIC)&MF_CHECKED) && !inTray(),"Without a rule automatic switching is still offered");
+		app.command(C_AUTOMATIC,MenuCommand); expect(!app.settings.automatic,"Automatic switching went on without a rule");
+		app.persist(kept); app.build();
+	});
 	test("native Apply verifies before offering Revert",[&] {
 		app.page=Page::presets; app.selected=app.settings.presets[3].id; app.build(); app.command(C_APPLY,0); pump([&]{return !app.busy;});
 		expect(!app.pending.empty() && app.recovery.pending()->state=="verified" && IsWindow(app.ctl(C_REVERT)),"Revert was not offered after verification");

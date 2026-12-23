@@ -369,7 +369,7 @@ Settings decodeSettings(const Json& j) {
 	require(s.schema >= 1 && s.schema <= kSettingsSchema, "These Windows settings are from a newer DisplayMind. The file has been preserved.");
 	s.schema = kSettingsSchema;
 	require(j.str("platform") == "windows", "These are not Windows settings. Mac identifiers and display modes cannot be applied on Windows.");
-	s.automatic = j.flag("automationEnabled", true); s.checkUpdates = j.flag("checkForUpdates", true);
+	s.automatic = j.flag("automationEnabled"); s.checkUpdates = j.flag("checkForUpdates", true);
 	for (const auto& v : j.at("presets").array()) {
 		Preset p; p.id = v.at("id").string(); p.name = v.at("name").string(); p.confirmed = v.flag("confirmed"); p.receiver = v.str("receiver"); p.wirelessDisplay = v.str("wirelessDisplay"); p.audio = {v.str("audioOutput"), v.str("audioInput")};
 		p.outputName=v.str("audioOutputName"); p.inputName=v.str("audioInputName"); p.folder=v.str("folder");
@@ -378,6 +378,8 @@ Settings decodeSettings(const Json& j) {
 	for (const auto& v : j.at("rules").array()) { Rule r; r.id = v.at("id").string(); r.name = v.at("name").string(); r.preset = v.at("preset").string(); r.required = decDevices(v.at("required")); r.absent = decDevices(v.at("absent")); r.enabled = v.flag("enabled", true); r.exact = v.flag("exactDisplays", true); s.rules.push_back(r); }
 	if (j.has("knownDevices")) s.known = decDevices(j.at("knownDevices"));
 	if (j.has("folders")) for (const auto& f : j.at("folders").array()) s.folders.push_back({f.at("id").string(), f.at("name").string(), f.flag("collapsed"), f.flag("showInMenu", true)});
+	// Up to 2.7.0 it was on from the start. Without a rule nobody has used it, so it is off as in a new installation.
+	if (s.rules.empty()) s.automatic = false;
 	validate(s); return s;
 }
 Hardware demoHardware() {
@@ -391,7 +393,7 @@ Hardware demoHardware() {
 	h.audio = {"fixture:speakers", "fixture:mic"}; return h;
 }
 Settings demoSettings() {
-	Settings s; auto h = demoHardware(); Preset p; p.id = "fixture:desk"; p.name = "At my desk"; p.displays = h.displays; p.audio = h.audio; p.outputName="Studio Display Speakers"; p.inputName="Microphone Array"; p.confirmed = true; s.presets.push_back(p);
+	Settings s; s.automatic = true; auto h = demoHardware(); Preset p; p.id = "fixture:desk"; p.name = "At my desk"; p.displays = h.displays; p.audio = h.audio; p.outputName="Studio Display Speakers"; p.inputName="Microphone Array"; p.confirmed = true; s.presets.push_back(p);
 	p.id = "fixture:present"; p.name = "Presentation"; p.displays[1].mirror = p.displays[0].id; s.presets.push_back(p);
 	p.id = "fixture:laptop"; p.name = "Just the laptop"; p.displays = {h.displays[2]}; p.displays[0].x = p.displays[0].y = 0; s.presets.push_back(p);
 	Rule r; r.id = "fixture:rule"; r.name = "When I dock"; r.preset = s.presets[0].id; r.required = {h.devices.back()}; s.rules = {r}; s.known = h.devices; return s;

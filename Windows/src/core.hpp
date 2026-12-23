@@ -63,7 +63,7 @@ struct PresetFolder {
 };
 struct Settings {
 	int schema = kSettingsSchema;
-	bool automatic = true;
+	bool automatic = false; // off until the person has a rule and switches it on
 	bool checkUpdates = true;
 	std::vector<Preset> presets;
 	std::vector<Rule> rules;

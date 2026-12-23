@@ -34,7 +34,7 @@ enum Control {
 	C_RENAME = 200, C_DUPLICATE, C_DELETE, C_QUIT, C_DISMISS, C_DIAGNOSTICS, C_SHOW, C_SYSTEM_DISPLAY, C_SYSTEM_SOUND,
 	C_TAB_DISPLAY = 350, C_TAB_SOUND, C_TAB_WIRELESS, C_RETRY_RECOVERY, C_ERROR_DETAILS,
 	C_FILTER, C_FILTER_DISPLAYS, C_FILTER_MODE, C_CLEAR_FILTER, C_ADD_FOLDER, C_INLINE_NAME, C_INLINE_SAVE, C_INLINE_CANCEL,
-	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_FOLDER_TRAY, C_UPDATE_CHECK, C_UPDATE_INSTALL, C_UPDATE_AUTO, C_UPDATE_BUTTON, C_PRESET_UP, C_PRESET_DOWN, C_MOVE_PRESET = 2000
+	C_FOLDER_RENAME, C_FOLDER_REMOVE, C_FOLDER_TRAY, C_UPDATE_CHECK, C_UPDATE_INSTALL, C_UPDATE_AUTO, C_UPDATE_BUTTON, C_PRESET_UP, C_PRESET_DOWN, C_RULES_DONE, C_MOVE_PRESET = 2000
 };
 enum class Page { presets, rules, editor, ruleEditor };
 enum class NameTarget { none, preset, newFolder, folder };
@@ -314,7 +314,7 @@ public:
 	HWND check(const std::wstring& title, bool checked, int id, int x, int y, int w) { auto c = add(L"BUTTON",title,id,x,y,w,28,BS_AUTOCHECKBOX | WS_TABSTOP); SetWindowTheme(c,L"",L""); SendMessageW(c,BM_SETCHECK,checked ? BST_CHECKED : BST_UNCHECKED,0); return c; }
 	bool checked(int id) const { return SendMessageW(ctl(id),BM_GETCHECK,0,0) == BST_CHECKED; }
 	int selection(int id) const { return int(SendMessageW(ctl(id),CB_GETCURSEL,0,0)); }
-	void persist(Settings next) { if (readOnly) throw std::runtime_error("Settings are read-only because the original file could not be loaded. It has been preserved."); if (!fixture) saveSettings(folder,next); settings = std::move(next); }
+	void persist(Settings next) { if (readOnly) throw std::runtime_error("Settings are read-only because the original file could not be loaded. It has been preserved."); if (next.rules.empty()) next.automatic = false; if (!fixture) saveSettings(folder,next); settings = std::move(next); }
 	void load() {
 		try { settings = fixture ? demoSettings() : loadSettings(folder); } catch (const std::exception& e) { readOnly = true; settings.automatic = false; fail(e.what()); }
 		try { hardware = backend->read(); if (error.empty()) status = std::to_string(hardware.displays.size()) + " displays connected"; } catch (const std::exception& e) { fail(e.what()); }
@@ -419,11 +419,9 @@ void Window::build() {
 			button(L"Cancel", C_INLINE_CANCEL, 130, listTop+34, 98, 29);
 			listTop += 72;
 		}
-		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-259),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
+		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-171),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
 		populateSidebar();
-		button(L"＋  Capture current layout",C_CAPTURE,16,footer-244,208);
-		button(L"Connection rules  ·  " + std::to_wstring(settings.rules.size()),C_RULES,16,footer-192,208);
-		check(L"Automatic switching",settings.automatic,C_AUTOMATIC,20,footer-140,204);
+		button(L"＋  Capture current layout",C_CAPTURE,16,footer-156,208);
 		check(L"Open at login",!fixture && loginEnabled(),C_LOGIN,20,footer-104,204);
 		button(L"Open data folder",C_FOLDER,16,footer-58,208);
 	}
@@ -443,6 +441,7 @@ void Window::build() {
 		EnableWindow(ctl(C_APPLY), p && canApply() && unavailable(*p, hardware).empty());
 		EnableWindow(ctl(C_EDIT), p && !locked() && !readOnly);
 	} else if (page == Page::rules) {
+		check(L"Automatic switching",settings.automatic,C_AUTOMATIC,right-326,29,168); EnableWindow(ctl(C_AUTOMATIC),!settings.rules.empty());
 		button(L"＋  New rule",C_NEW_RULE,right-142,26,142);
 		auto list = add(WC_LISTVIEWW,L"Connection rules in priority order",C_RULE_LIST,left,122,content,footer-196,LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP | WS_BORDER);
 		ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_CHECKBOXES);
@@ -453,7 +452,7 @@ void Window::build() {
 			auto p = std::find_if(settings.presets.begin(),settings.presets.end(),[&](const auto& a) { return a.id == r.preset; }); auto title = p == settings.presets.end() ? L"Missing preset" : wide(p->name) + (p->confirmed ? L"" : L" · needs verification"); ListView_SetItemText(list,int(i),1,title.data());
 			auto detail = std::to_wstring(r.required.size()+r.absent.size()) + (r.exact ? L" · exact display set" : L" · extra displays allowed"); ListView_SetItemText(list,int(i),2,detail.data());
 		}
-		button(L"Edit",C_RULE_EDIT,left,footer-58,90); button(L"Delete",C_RULE_DELETE,left+100,footer-58,90); button(L"Move up",C_RULE_UP,left+210,footer-58,110); button(L"Move down",C_RULE_DOWN,left+330,footer-58,122);
+		button(L"Edit",C_RULE_EDIT,left,footer-58,90); button(L"Delete",C_RULE_DELETE,left+100,footer-58,90); button(L"Move up",C_RULE_UP,left+210,footer-58,110); button(L"Move down",C_RULE_DOWN,left+330,footer-58,122); button(L"Done",C_RULES_DONE,right-90,footer-58,90);
 		auto selectedRow = std::find_if(settings.rules.begin(), settings.rules.end(), [&](const Rule& r) { return r.id == selectedRule; });
 		if (!settings.rules.empty()) ListView_SetItemState(list, selectedRow == settings.rules.end() ? 0 : int(selectedRow - settings.rules.begin()), LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 	} else if (page == Page::editor) {
@@ -544,11 +543,11 @@ void Window::paint(HDC dc) {
 			auto p = selectedPreset();
 			if (!p) {
 				drawText(g,L"Your displays, ready when you are",RectF(float(left+30),190,float(content-60),54),30,c.text,true,true);
-				drawText(g,L"Capture the current layout to save a preset.\nThen choose layouts from here or the system tray,\nor let connection rules switch them for you.",RectF(float(left+60),270,float(content-120),130),17,c.secondary,false,true);
+				drawText(g,L"Capture the current layout to save a preset.\nThen choose layouts from here or the system tray.",RectF(float(left+60),270,float(content-120),130),17,c.secondary,false,true);
 			} else {
 				drawText(g,wide(p->name),RectF(float(left),18,float(content-390),40),28,c.text,true);
 				bool current = p == activePreset(); auto unavailableText = unavailable(*p,hardware);
-				std::wstring subtitle = current ? L"●  Active now" : unavailableText.empty() ? (p->confirmed ? L"Ready to apply" : L"Apply once to enable automatic rules") : wide(unavailableText);
+				std::wstring subtitle = current ? L"●  Active now" : unavailableText.empty() ? (p->confirmed || !settings.automatic ? L"Ready to apply" : L"Apply once to enable automatic rules") : wide(unavailableText);
 				if (!pending.empty()) subtitle = pendingUntil ? L"Applied · Revert available for " + std::to_wstring(std::max<int64_t>(0,(pendingUntil-utcMillis()+999)/1000)) + L" seconds" : L"Restoring previous settings";
 				drawText(g,subtitle,RectF(float(left),59,float(content-20),25),13,current ? c.accent : c.secondary);
 				drawText(g,L"DISPLAYS",RectF(float(left),363,float(content),22),12,c.secondary,true);
@@ -566,7 +565,7 @@ void Window::paint(HDC dc) {
 				}
 			}
 		} else if (page == Page::rules) {
-			drawText(g,L"Connection rules",RectF(float(left),22,float(content-200),40),28,c.text,true); drawText(g,L"Rules run in order. The first matching, verified preset wins.",RectF(float(left),93,float(content),24),14,c.secondary);
+			drawText(g,L"Connection rules",RectF(float(left),22,float(content-200),40),28,c.text,true); drawText(g,settings.automatic || settings.rules.empty() ? L"Rules run in order. The first matching, verified preset wins." : L"Automatic switching is off, so no rule runs.",RectF(float(left),93,float(content),24),14,c.secondary);
 			if (settings.rules.empty()) drawText(g,L"Create a rule for your desk, dock or presentation display.",RectF(float(left+30),290,float(content-60),90),20,c.secondary,false,true);
 		} else {
 			drawText(g,page == Page::editor ? L"Edit preset" : L"Edit rule",RectF(28,26,160,36),24,c.text,true);
@@ -919,7 +918,7 @@ std::vector<MenuEntry> Window::trayEntries() const {
 	if (settings.presets.empty()) item(L"No presets yet", 0, false, true);
 	else if (groups.empty()) item(L"No preset sections shown", 0, false, true);
 	separator();
-	item(L"Automatic switching", C_AUTOMATIC, settings.automatic, locked() || readOnly);
+	if (!settings.rules.empty()) item(L"Automatic switching", C_AUTOMATIC, settings.automatic, locked() || readOnly);
 	if (!pending.empty() && pendingUntil) { item(L"Keep changes", C_KEEP); item(L"Revert changes", C_REVERT); }
 	if (recoveryFailed) item(L"Retry recovery", C_RETRY_RECOVERY);
 	if (!error.empty()) { item(L"Error details", C_ERROR_DETAILS); item(L"Dismiss error", C_DISMISS); }
@@ -973,6 +972,9 @@ HMENU Window::presetMenu() {
 		item(L"Move down\tAlt+Down", C_PRESET_DOWN, moveSelected(1, true) ? 0 : MF_GRAYED);
 		addMenuSeparator(menuRows, menu);
 	}
+	item(L"Connection rules…", C_RULES, locked() ? MF_GRAYED : 0);
+	item(L"Automatic switching", C_AUTOMATIC, (settings.automatic ? MF_CHECKED : 0) | (locked() || readOnly || settings.rules.empty() ? MF_GRAYED : 0));
+	addMenuSeparator(menuRows, menu);
 	item(L"Windows display settings", C_SYSTEM_DISPLAY);
 	item(L"Save diagnostics…", C_DIAGNOSTICS);
 	if (recoveryFailed) item(L"Retry recovery", C_RETRY_RECOVERY);
@@ -1062,7 +1064,8 @@ void Window::command(int id, int code) {
 			auto cast=std::find_if(p.displays.begin(),p.displays.end(),[](const auto& d) { return d.wireless && d.enabled; }); if (cast!=p.displays.end()) { p.receiver=cast->name; p.wirelessDisplay=cast->id; } startEditor(p);
 		}
 		else if (id==C_RULES && !locked()) { page=Page::rules; scroll=0; build(); }
-		else if (id==C_AUTOMATIC && !locked() && !readOnly) { auto next=settings; next.automatic=code==MenuCommand ? !settings.automatic : checked(C_AUTOMATIC); persist(next); gate.reset(); build(); settle(); }
+		else if (id==C_RULES_DONE) { page=Page::presets; scroll=0; build(); }
+		else if (id==C_AUTOMATIC && !locked() && !readOnly && !settings.rules.empty()) { auto next=settings; next.automatic=code==MenuCommand ? !settings.automatic : checked(C_AUTOMATIC); persist(next); gate.reset(); build(); settle(); }
 		else if (id==C_LOGIN) { if (!fixture) setLoginEnabled(checked(C_LOGIN)); }
 		else if (id==C_FOLDER) { fs::create_directories(folder); ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOW); }
 		else if (id==C_REFRESH) { error.clear(); refresh(); }

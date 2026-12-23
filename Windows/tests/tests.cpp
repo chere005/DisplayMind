@@ -355,6 +355,10 @@ static void layoutTests(Tests& t) {
 static void ruleTests(Tests& t) {
 	t.test("rules match first eligible rule",[]{ auto s=demoSettings(); auto second=s.rules[0]; second.id="fixture:second"; s.rules.push_back(second); expect(matchRule(s,demoHardware())->id==s.rules[0].id); });
 	t.test("rules ignore unconfirmed preset",[]{ auto s=demoSettings(); s.presets[0].confirmed=false; expect(!matchRule(s,demoHardware())); });
+	t.test("automatic switching is off until a rule exists and it is switched on",[]{
+		expect(!Settings{}.automatic); auto s=demoSettings(); expect(decodeSettings(encode(s)).automatic); s.automatic=false; expect(!decodeSettings(encode(s)).automatic);
+		s.automatic=true; s.rules.clear(); expect(!decodeSettings(encode(s)).automatic); // the old default, never used
+	});
 	t.test("rules pause automation",[]{ auto s=demoSettings(); s.automatic=false; expect(!matchRule(s,demoHardware())); });
 	t.test("rules skip disabled rule",[]{ auto s=demoSettings(); s.rules[0].enabled=false; expect(!matchRule(s,demoHardware())); });
 	t.test("rules all required devices must match",[]{ auto s=demoSettings(); s.rules[0].required.push_back({"usb:missing","Missing dock",true}); expect(!matchRule(s,demoHardware())); });
