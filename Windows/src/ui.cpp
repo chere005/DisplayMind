@@ -419,11 +419,9 @@ void Window::build() {
 			button(L"Cancel", C_INLINE_CANCEL, 130, listTop+34, 98, 29);
 			listTop += 72;
 		}
-		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-171),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
+		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-73),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
 		populateSidebar();
-		button(L"＋  Capture current layout",C_CAPTURE,16,footer-156,208);
-		check(L"Open at login",!fixture && loginEnabled(),C_LOGIN,20,footer-104,204);
-		button(L"Open data folder",C_FOLDER,16,footer-58,208);
+		button(L"＋  Capture current layout",C_CAPTURE,16,footer-58,208);
 	}
 	if (page == Page::presets) {
 		auto p = selectedPreset();
@@ -974,6 +972,8 @@ HMENU Window::presetMenu() {
 	item(L"Connection rules…", C_RULES, locked() ? MF_GRAYED : 0);
 	item(L"Automatic switching", C_AUTOMATIC, (settings.automatic ? MF_CHECKED : 0) | (locked() || readOnly || settings.rules.empty() ? MF_GRAYED : 0));
 	addMenuSeparator(menuRows, menu);
+	item(L"Open at login", C_LOGIN, !fixture && loginEnabled() ? MF_CHECKED : 0);
+	item(L"Open data folder", C_FOLDER);
 	item(L"Windows display settings", C_SYSTEM_DISPLAY);
 	item(L"Save diagnostics…", C_DIAGNOSTICS);
 	if (recoveryFailed) item(L"Retry recovery", C_RETRY_RECOVERY);
@@ -1065,7 +1065,7 @@ void Window::command(int id, int code) {
 		else if (id==C_RULES && !locked()) { page=Page::rules; scroll=0; build(); SetFocus(ctl(C_RULE_LIST)); }
 		else if (id==C_RULES_DONE) { page=Page::presets; scroll=0; build(); SetFocus(ctl(C_MORE)); }
 		else if (id==C_AUTOMATIC && !locked() && !readOnly && !settings.rules.empty()) { auto next=settings; next.automatic=code==MenuCommand ? !settings.automatic : checked(C_AUTOMATIC); persist(next); gate.reset(); build(); settle(); }
-		else if (id==C_LOGIN) { if (!fixture) setLoginEnabled(checked(C_LOGIN)); }
+		else if (id==C_LOGIN) { if (!fixture) setLoginEnabled(!loginEnabled()); }
 		else if (id==C_FOLDER) { fs::create_directories(folder); ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOW); }
 		else if (id==C_REFRESH) { error.clear(); refresh(); }
 		else if (id==C_APPLY && selectedPreset()) apply(*selectedPreset(),false);

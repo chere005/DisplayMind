@@ -1,12 +1,12 @@
 # DisplayMind for Windows
 
-Easily switch between different display configurations. A native C++20/Win32 implementation of DisplayMind's display presets and connection-based layouts (version 2.8.0; macOS is 2.5.0). The Mac source remains alongside it as the behavioral reference. Windows has its own OS adapters and settings; it does not run the Mac code.
+Easily switch between different display configurations. A native C++20/Win32 implementation of DisplayMind's display presets and connection-based layouts (version 2.9.0; macOS is 2.6.0). The Mac source remains alongside it as the behavioral reference. Windows has its own OS adapters and settings; it does not run the Mac code.
 
 ## Install
 
-Run **DisplayMind-Setup-2.8.0-x64.exe**. It installs for your account only (no administrator rights) into `%LOCALAPPDATA%\Programs\DisplayMind`, adds a Start menu shortcut (in a UtilityMind folder; an older top-level shortcut is removed) and a Settings > Apps entry (with Uninstall), and can open DisplayMind when it finishes. Installing over an older version (including 0.3.0) replaces the program in place and never touches `%LOCALAPPDATA%\DisplayMind` (presets, rules, settings, recovery files) or the **Open at login** registration. A running DisplayMind is closed and reopened. Setup stops without changing anything while a display change is waiting for Keep/Revert or recovery is running, and puts the previous files back if any step fails.
+Run **DisplayMind-Setup-2.9.0-x64.exe**. It installs for your account only (no administrator rights) into `%LOCALAPPDATA%\Programs\DisplayMind`, adds a Start menu shortcut (in a UtilityMind folder; an older top-level shortcut is removed) and a Settings > Apps entry (with Uninstall), and can open DisplayMind when it finishes. Installing over an older version (including 0.3.0) replaces the program in place and never touches `%LOCALAPPDATA%\DisplayMind` (presets, rules, settings, recovery files) or the **Open at login** registration. A running DisplayMind is closed and reopened. Setup stops without changing anything while a display change is waiting for Keep/Revert or recovery is running, and puts the previous files back if any step fails.
 
-Switches: `/S` silent, `/LAUNCH` open the app afterwards, `/UNINSTALL` (used by `Uninstall.exe`) with `/DELETEDATA` to also delete presets and settings (kept by default). Exit codes: 0 done, 1 failed, 2 blocked by an active apply or recovery, 3 DisplayMind would not quit. Silent runs log to `%TEMP%\DisplayMind-Setup.log`. The portable ZIP (`DisplayMind-Windows-2.8.0-x64.zip`) is still published: extract it and open **DisplayMind.exe**; a portable copy does not self-update. Every download has a `.sha256` next to it. `LICENSE` and `THIRD-PARTY-NOTICES.txt` ship in both.
+Switches: `/S` silent, `/LAUNCH` open the app afterwards, `/UNINSTALL` (used by `Uninstall.exe`) with `/DELETEDATA` to also delete presets and settings (kept by default). Exit codes: 0 done, 1 failed, 2 blocked by an active apply or recovery, 3 DisplayMind would not quit. Silent runs log to `%TEMP%\DisplayMind-Setup.log`. The portable ZIP (`DisplayMind-Windows-2.9.0-x64.zip`) is still published: extract it and open **DisplayMind.exe**; a portable copy does not self-update. Every download has a `.sha256` next to it. `LICENSE` and `THIRD-PARTY-NOTICES.txt` ship in both.
 
 ## Run
 
@@ -56,13 +56,13 @@ Testing hooks: `DISPLAYMIND_UPDATE_FEED=http://127.0.0.1:<port>` (loopback only;
 
 ## Recovery and local data
 
-Data lives in `%LOCALAPPDATA%\DisplayMind`. **Open data folder** reveals the settings and recovery files. Presets, USB identities, display paths, receiver names and audio endpoint IDs stay local. There are no accounts or telemetry; the only network use is the update check described under Updates.
+Data lives in `%LOCALAPPDATA%\DisplayMind`. **Open data folder** in the ••• menu reveals the settings and recovery files. Presets, USB identities, display paths, receiver names and audio endpoint IDs stay local. There are no accounts or telemetry; the only network use is the update check described under Updates.
 
 Settings are strict, versioned JSON (schema 2; schema 1 files from 0.3.0 migrate on first save, keeping a one-time copy as `settings.schema1.json`) and are written through an atomic replacement. Corrupt, duplicate or newer settings are preserved and editing is blocked instead of silently resetting the file. Mac display UUIDs and audio UIDs cannot be applied on Windows, so Mac settings are deliberately rejected.
 
 Before any layout mutation the app records the previous configuration and starts an independent process. It waits for that process to acknowledge readiness. An interrupted/incomplete application is restored even if the GUI exits or hangs. A verified application stays if the GUI exits. Explicit Revert restores the previous display/audio configuration and known wireless sessions. A failed rollback keeps its `restoring-*.json` snapshot; **Retry recovery** in the preset/tray menu retries it and retains the failure history.
 
-**Open at login** registers this executable in the current user's Windows Run key. Keep the executable at a stable location when enabling it. Moving the app requires re-enabling that option from its new location.
+**Open at login** in the ••• menu registers this executable in the current user's Windows Run key. Keep the executable at a stable location when enabling it. Moving the app requires re-enabling that option from its new location.
 
 ## Build and checks
 
@@ -82,7 +82,7 @@ The Windows release lane is `tools/dtp.ps1 -Summary "<what this release changes>
 
 For hosted checks, dispatch `windows-preflight.yml` on the release branch. It runs `tools/dtp.ps1 -PrepareOnly` and stages the installer, ZIP and both checksums plus light and dark tray and update previews in a new draft. Review the previews, remove the PNGs, and check the draft target and checksums before tagging and publishing with `--latest=false`. The workflow never publishes, tags or installs a live copy.
 
-The build produces `dist\DisplayMind.exe`. Preflight writes reports and light and dark previews under `artifacts`. Packaging verifies the tested executable's hash and builds `dist\DisplayMind-Setup-2.8.0-x64.exe` (payload embedded as resources, built with MSBuild only) and `dist\DisplayMind-Windows-2.8.0-x64.zip` (app, license, notices and Windows source), each with a `.sha256`.
+The build produces `dist\DisplayMind.exe`. Preflight writes reports and light and dark previews under `artifacts`. Packaging verifies the tested executable's hash and builds `dist\DisplayMind-Setup-2.9.0-x64.exe` (payload embedded as resources, built with MSBuild only) and `dist\DisplayMind-Windows-2.9.0-x64.zip` (app, license, notices and Windows source), each with a `.sha256`.
 
 The taskbar, tray and app windows share `Resources/App.ico`. After a logo change, run `node tools/make-icon.cjs` from the Windows directory to package the 16 px favicon and the 32–256 px Mac icon images. In a full checkout, preflight uses Node.js to compare both the ICO and the built app with those sources. The portable source archive builds with the checked-in ICO.
 

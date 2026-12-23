@@ -95,6 +95,11 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		app.command(C_RULES,MenuCommand); expect(!app.ctl(C_AUTOMATIC),"The empty rules page shows a switch that does nothing"); app.command(C_RULES_DONE,0);
 		app.persist(kept); app.build();
 	});
+	test("open at login and the data folder sit in the ••• menu",[&] {
+		expect(!app.ctl(C_LOGIN) && !app.ctl(C_FOLDER),"The sidebar still shows them");
+		app.busy=true; auto menu=app.presetMenu(); auto login=GetMenuState(menu,C_LOGIN,MF_BYCOMMAND), folder=GetMenuState(menu,C_FOLDER,MF_BYCOMMAND); DestroyMenu(menu); app.busy=false;
+		expect(login!=UINT(-1) && folder!=UINT(-1) && !(login&MF_GRAYED) && !(folder&MF_GRAYED),"The menu does not always offer them");
+	});
 	test("native Apply verifies before offering Revert",[&] {
 		app.page=Page::presets; app.selected=app.settings.presets[3].id; app.build(); app.command(C_APPLY,0); pump([&]{return !app.busy;});
 		expect(!app.pending.empty() && app.recovery.pending()->state=="verified" && IsWindow(app.ctl(C_REVERT)),"Revert was not offered after verification");
