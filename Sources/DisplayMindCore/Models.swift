@@ -139,9 +139,16 @@ public struct AppSettings: Codable, Equatable {
     public var schemaVersion = 1
     public var presets: [Preset] = []
     public var rules: [ConnectionRule] = []
-    public var automationEnabled = true
+    /// Off until the person has a rule and switches it on.
+    public var automationEnabled = false
     public var presetFolders: [PresetFolder]?
     public init() {}
+    /// Without a rule there is nothing to switch by, so automatic switching is off; with rules the person's own setting stays.
+    public func normalized() -> AppSettings {
+        var copy = self
+        if copy.rules.isEmpty { copy.automationEnabled = false }
+        return copy
+    }
 }
 
 public struct DisplayMindError: LocalizedError, Equatable {

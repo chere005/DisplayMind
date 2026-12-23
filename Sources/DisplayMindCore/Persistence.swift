@@ -12,7 +12,7 @@ public struct SettingsFile {
               Set(settings.rules.map(\.id)).count == settings.rules.count,
               Set((settings.presetFolders ?? []).map(\.id)).count == (settings.presetFolders ?? []).count else { throw DisplayMindError("Duplicate identifiers in settings. The file has been preserved.") }
         for preset in settings.presets { try Configuration.validate(preset) }
-        return settings
+        return settings.normalized()   // up to 2.4.0 it was on from the start, used or not
     }
     public func save(_ settings: AppSettings) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

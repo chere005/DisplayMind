@@ -250,18 +250,7 @@ struct MainView: View {
             }.controlSize(.large).disabled(locked).padding(.horizontal, 14).padding(.vertical, 12)
                 .help("Save the layout your displays have right now as a new preset")
             Divider().padding(.horizontal, 16)
-            Button { if commitRename() { store.showRules = true } } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "bolt.horizontal").frame(width: 24).foregroundStyle(store.showRules ? Branding.text : Color.secondary)
-                    Text("Connection rules").font(.custom("SourceSans3-Medium", size: 13))
-                    Spacer(minLength: 0)
-                    if !store.settings.rules.isEmpty { Text("\(store.settings.rules.count)").font(.custom("SourceSans3-Regular", size: 10, relativeTo: .caption).monospacedDigit()).foregroundStyle(.secondary) }
-                }.padding(.horizontal, 10).padding(.vertical, 9).contentShape(Rectangle())
-                    .background(store.showRules ? Branding.selection : .clear, in: RoundedRectangle(cornerRadius: 8))
-            }.buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 10)
-                .accessibilityAddTraits(store.showRules ? .isSelected : [])
             VStack(alignment: .leading, spacing: 10) {
-                SwitchRow(title: "Automatic switching", isOn: Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation))
                 SwitchRow(title: "Open at login", isOn: Binding(get: { store.loginEnabled }, set: store.setLogin))
                 Button {
                     try? FileManager.default.createDirectory(at: store.settingsFile.directory, withIntermediateDirectories: true)
@@ -467,7 +456,10 @@ struct MainView: View {
             if store.showRules {
                 Button { newRule() } label: { Label("New rule", systemImage: "plus").buttonLabelFont() }
                     .controlSize(.large).fixedSize().disabled(store.settings.presets.isEmpty || locked)
+                Button(title: "Done") { store.showRules = false; if let id = store.selectedPresetID { focusPreset(id) } }
+                    .controlSize(.large).fixedSize().help("Back to your presets")
             } else if let preset = store.selectedPreset { presetActions(preset) }
+            else { moreMenu(nil).controlSize(.large) }
         }.padding(.horizontal, 28).frame(height: 86)
     }
 
@@ -479,8 +471,8 @@ struct MainView: View {
             if let reason = store.unavailable(preset) {
                 StatusMessage(text: reason + " to use this preset", color: .orange).help(reason + " to use this preset")
             } else if store.isActive(preset) {
-                Label(preset.confirmed ? "Active now" : "Active now · apply and keep it once to enable rules", systemImage: "checkmark.circle.fill").foregroundStyle(Branding.text)
-            } else if !preset.confirmed {
+                Label(preset.confirmed || !store.settings.automationEnabled ? "Active now" : "Active now · apply and keep it once to enable rules", systemImage: "checkmark.circle.fill").foregroundStyle(Branding.text)
+            } else if !preset.confirmed && store.settings.automationEnabled {
                 Label("Ready to apply · keep it once to enable rules", systemImage: "info.circle").foregroundStyle(.secondary)
             } else {
                 Label("Ready to apply", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -495,11 +487,21 @@ struct MainView: View {
             Button { if commitRename() { Task { await store.apply(preset) } } } label: { Label("Apply preset", systemImage: "play.fill").buttonLabelFont() }
                 .buttonStyle(.borderedProminent).tint(Branding.fill).disabled(locked || store.unavailable(preset) != nil)
             Button(title: "Edit preset…") { if commitRename() { store.editorPreset = preset } }.disabled(locked)
-            Menu { presetMenu(preset) } label: { Text("⋯").frame(width: 16) }
-                .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
-                .help("More actions").accessibilityLabel("More actions").disabled(locked)
+            moreMenu(preset)
         }.controlSize(.large).fixedSize()
     }
+
+    /// The header's ⋯: the preset's own actions, then what belongs to the whole app.
+    private func moreMenu(_ preset: Preset?) -> some View {
+        Menu {
+            if let preset { presetMenu(preset); Divider() }
+            Button("Connection rules…") { if commitRename() { store.showRules = true } }
+            Toggle("Automatic switching", isOn: automatic).disabled(store.settings.rules.isEmpty)
+        } label: { Text("⋯").frame(width: 16) }
+            .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
+            .help("More actions").accessibilityLabel("More actions").disabled(locked)
+    }
+    private var automatic: Binding<Bool> { Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation) }
 
     @ViewBuilder private func presetMenu(_ preset: Preset) -> some View {
         Button("Rename") { beginRename(preset) }
@@ -656,15 +658,16 @@ struct MainView: View {
 
     private var rulesContent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !store.settings.automationEnabled {
+            if !store.settings.rules.isEmpty {
+                let on = store.settings.automationEnabled
                 HStack(spacing: 10) {
-                    Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
-                    Text("Automatic switching is paused, so no rule runs.")
+                    Image(systemName: on ? "bolt.horizontal.circle.fill" : "pause.circle.fill").foregroundStyle(on ? Branding.text : Color.orange)
+                    Text(on ? "Automatic switching" : "Automatic switching is off, so no rule runs.")
                     Spacer(minLength: 12)
-                    Button(title: "Turn on") { store.toggleAutomation(true) }
+                    Toggle("Automatic switching", isOn: automatic).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }.padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.35)))
+                    .background(on ? Branding.card : Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Branding.hairline : Color.orange.opacity(0.35)))
             }
             if store.settings.rules.isEmpty {
                 Card {

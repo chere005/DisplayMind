@@ -10,6 +10,7 @@ final class RulesAndStorageTests: XCTestCase {
         let preset = Preset(name: "Desk", displays: layout(), confirmed: true)
         settings.presets = [preset]
         settings.rules = [ConnectionRule(name: "Docked", presetID: preset.id, requiredDevices: [dock])]
+        settings.automationEnabled = true
         return settings
     }
     func testDockRuleNeedsAllDisplaysAndConfirmedPreset() {
@@ -65,6 +66,20 @@ final class RulesAndStorageTests: XCTestCase {
         let broken = Data("broken json".utf8); try broken.write(to: file.url)
         XCTAssertThrowsError(try file.load())
         XCTAssertEqual(try Data(contentsOf: file.url), broken)
+    }
+    func testAutomaticSwitchingIsOffWithoutARuleAndKeptWithOne() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = SettingsFile(directory: dir)
+        XCTAssertFalse(try file.load().automationEnabled, "a new installation starts with it off")
+        var settings = state()
+        for own in [true, false] {
+            settings.automationEnabled = own
+            try file.save(settings); XCTAssertEqual(try file.load().automationEnabled, own, "with a rule the person's own setting stays")
+        }
+        settings.rules = []; settings.automationEnabled = true   // the old default, never used
+        try file.save(settings); XCTAssertFalse(try file.load().automationEnabled)
+        XCTAssertEqual(try file.load().presets, settings.presets)
     }
     func testNewerSettingsAreNotSilentlyReset() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -85,8 +85,10 @@ struct PresetMenuItems: View {
 		}
 		if store.settings.presets.isEmpty { Text("No presets yet") }
 		else if groups.isEmpty { Text("No preset sections shown") }
-		Divider()
-		Toggle("Automatic Switching", isOn: Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation))
+		if !store.settings.rules.isEmpty {
+			Divider()
+			Toggle("Automatic Switching", isOn: Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation))
+		}
 	}
 }
 

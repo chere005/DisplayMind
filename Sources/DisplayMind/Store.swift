@@ -271,6 +271,7 @@ import ServiceManagement
     }
     func persist(_ updated: AppSettings) -> Bool {
         guard writable else { fail("The existing settings file could not be read. It has been preserved; use Open data folder to see it."); return false }
+        let updated = updated.normalized()
         do { try settingsFile.save(updated); settings = updated; return true }
         catch { report(error); return false }
     }
@@ -473,6 +474,7 @@ import ServiceManagement
         if persist(updated) { rearm() }
     }
     func toggleAutomation(_ enabled: Bool) {
+        guard !settings.rules.isEmpty else { return }
         var updated = settings; updated.automationEnabled = enabled
         if persist(updated) { rearm() }
     }
@@ -650,6 +652,7 @@ import ServiceManagement
         displays = [a,b,c].map { ConnectedDisplay(setting: $0, modes: [$0.mode]) }
         devices = [a,b,c].map { Device(id: "display:\($0.id)", name: $0.name, kind: .display) } + [Device(id: "usb:demo", name: "Desk dock", kind: .usb)]
         settings.rules = [ConnectionRule(name: "When I dock", presetID: preset.id, requiredDevices: [devices.last!])]
+        settings.automationEnabled = true
         selectedPresetID = preset.id; status = "3 displays connected"
     }
 }

@@ -78,7 +78,7 @@ final class StoreTests: XCTestCase {
     func applyCalls() -> Int { (try? String(contentsOf: dir.appendingPathComponent("calls.txt")).split(separator: "\n").count) ?? 0 }
     func journalExists() -> Bool { FileManager.default.fileExists(atPath: data.appendingPathComponent("pending-change.json").path) }
     func save(presets: [Preset], rules: [ConnectionRule] = []) throws {
-        var s = AppSettings(); s.presets = presets; s.rules = rules
+        var s = AppSettings(); s.presets = presets; s.rules = rules; s.automationEnabled = true
         try SettingsFile(directory: data).save(s)
     }
     @MainActor func makeStore(_ backend: DisplayBackend, devices: [Device] = [], inventory: FakeDeviceInventory? = nil, windowVisible: Bool = false) -> Store {
@@ -119,6 +119,22 @@ final class StoreTests: XCTestCase {
         Configuration.matches(expected, actual: try backend.read().map(\.setting))
     }
 
+    @MainActor func testAutomaticSwitchingNeedsARule() async throws {
+        let dock = Device(id: "usb:dock", name: "Dock", kind: .usb), preset = Preset(name: "Wide", displays: target, confirmed: true)
+        try save(presets: [preset])
+        let store = makeStore(try backend(current: previous))
+        XCTAssertFalse(store.settings.automationEnabled, "the old default is off without a rule")
+        store.toggleAutomation(true)
+        XCTAssertFalse(store.settings.automationEnabled)
+        let rule = ConnectionRule(name: "Docked", presetID: preset.id, requiredDevices: [dock])
+        store.saveRule(rule)
+        XCTAssertFalse(store.settings.automationEnabled, "a first rule does not switch it on by itself")
+        store.toggleAutomation(true)
+        XCTAssertTrue(try SettingsFile(directory: data).load().automationEnabled)
+        store.deleteRule(rule)
+        XCTAssertFalse(store.settings.automationEnabled)
+        XCTAssertFalse(try SettingsFile(directory: data).load().automationEnabled)
+    }
     @MainActor func testManualApplyThenKeepConfirmsPresetAndRemovesJournal() async throws {
         let backend = try backend(current: previous, steps: [1: target])
         let preset = Preset(name: "Wide", displays: target)

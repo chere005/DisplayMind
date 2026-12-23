@@ -32,7 +32,7 @@ final class AirPlayTests: XCTestCase {
         let dock = Device(id: "usb:dock", name: "Dock", kind: .usb)
         let builtIn = Device(id: "display:\(displayA)", name: "Laptop", kind: .display)
         let wireless = Device(id: "display:\(displayB)", name: "TV", kind: .display)
-        settings.rules = [ConnectionRule(name: "Dock to TV", presetID: p.id, requiredDevices: [dock])]
+        settings.rules = [ConnectionRule(name: "Dock to TV", presetID: p.id, requiredDevices: [dock])]; settings.automationEnabled = true
         XCTAssertNotNil(RuleEngine.match(settings: settings, devices: [builtIn, dock]))
         XCTAssertNotNil(RuleEngine.match(settings: settings, devices: [builtIn, dock, wireless]))
         XCTAssertNil(RuleEngine.match(settings: settings, devices: [dock, wireless]))
