@@ -234,7 +234,7 @@ struct MainView: View {
             }
             Button { if commitRename() { Task { await store.capture() } } } label: {
                 Label("Capture current layout", systemImage: "plus.viewfinder").buttonLabelFont().frame(maxWidth: .infinity)
-            }.controlSize(.large).disabled(locked).padding(.horizontal, 14).padding(.vertical, 12)
+            }.buttonStyle(.borderedProminent).tint(Branding.fill).controlSize(.large).disabled(locked).padding(.horizontal, 14).padding(.vertical, 12)
                 .help("Save the layout your displays have right now as a new preset")
         }.background(Color.primary.opacity(0.03))
     }
