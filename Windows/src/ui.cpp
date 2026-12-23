@@ -441,8 +441,8 @@ void Window::build() {
 		EnableWindow(ctl(C_APPLY), p && canApply() && unavailable(*p, hardware).empty());
 		EnableWindow(ctl(C_EDIT), p && !locked() && !readOnly);
 	} else if (page == Page::rules) {
-		if (!settings.rules.empty()) check(L"Automatic switching",settings.automatic,C_AUTOMATIC,right-326,29,168);
-		button(L"＋  New rule",C_NEW_RULE,right-142,26,142);
+		if (!settings.rules.empty()) check(L"Automatic switching",settings.automatic,C_AUTOMATIC,right-426,29,168);
+		button(L"＋  New rule",C_NEW_RULE,right-242,26,142); button(L"Done",C_RULES_DONE,right-90,26,90);
 		auto list = add(WC_LISTVIEWW,L"Connection rules in priority order",C_RULE_LIST,left,122,content,footer-196,LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP | WS_BORDER);
 		ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_CHECKBOXES);
 		ListView_SetBkColor(list,colors().card); ListView_SetTextBkColor(list,colors().card); ListView_SetTextColor(list,colors().text);
@@ -452,7 +452,7 @@ void Window::build() {
 			auto p = std::find_if(settings.presets.begin(),settings.presets.end(),[&](const auto& a) { return a.id == r.preset; }); auto title = p == settings.presets.end() ? L"Missing preset" : wide(p->name) + (p->confirmed ? L"" : L" · needs verification"); ListView_SetItemText(list,int(i),1,title.data());
 			auto detail = std::to_wstring(r.required.size()+r.absent.size()) + (r.exact ? L" · exact display set" : L" · extra displays allowed"); ListView_SetItemText(list,int(i),2,detail.data());
 		}
-		button(L"Edit",C_RULE_EDIT,left,footer-58,90); button(L"Delete",C_RULE_DELETE,left+100,footer-58,90); button(L"Move up",C_RULE_UP,left+210,footer-58,110); button(L"Move down",C_RULE_DOWN,left+330,footer-58,122); button(L"Done",C_RULES_DONE,right-90,footer-58,90);
+		button(L"Edit",C_RULE_EDIT,left,footer-58,90); button(L"Delete",C_RULE_DELETE,left+100,footer-58,90); button(L"Move up",C_RULE_UP,left+210,footer-58,110); button(L"Move down",C_RULE_DOWN,left+330,footer-58,122);
 		auto selectedRow = std::find_if(settings.rules.begin(), settings.rules.end(), [&](const Rule& r) { return r.id == selectedRule; });
 		if (!settings.rules.empty()) ListView_SetItemState(list, selectedRow == settings.rules.end() ? 0 : int(selectedRow - settings.rules.begin()), LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 	} else if (page == Page::editor) {
@@ -518,7 +518,7 @@ void Window::build() {
 		label(L"The first eligible rule wins after connections settle for 3 seconds. A manually selected preset stays until the next connection change. Apply and keep an edited layout once before a rule can use it.",343,28,footer-66,width-56,52);
 		button(L"Cancel",C_CANCEL,right-220,footer+6,96); button(L"Save rule",C_SAVE,right-114,footer+6,114);
 	}
-	if (locked()) for (auto id : {C_CAPTURE,C_RULES,C_AUTOMATIC,C_NEW_RULE,C_RULE_LIST,C_RULE_EDIT,C_RULE_DELETE,C_RULE_UP,C_RULE_DOWN}) if (ctl(id)) EnableWindow(ctl(id),FALSE);
+	if (locked()) for (auto id : {C_CAPTURE,C_AUTOMATIC,C_NEW_RULE,C_RULE_LIST,C_RULE_EDIT,C_RULE_DELETE,C_RULE_UP,C_RULE_DOWN}) if (ctl(id)) EnableWindow(ctl(id),FALSE);
 	if (readOnly) for (auto id : {C_CAPTURE,C_AUTOMATIC,C_SAVE,C_NEW_RULE,C_RULE_LIST,C_RULE_EDIT,C_RULE_DELETE,C_RULE_UP,C_RULE_DOWN}) if (ctl(id)) EnableWindow(ctl(id),FALSE);
 	if (hardware.displays.empty() && ctl(C_CAPTURE)) EnableWindow(ctl(C_CAPTURE), FALSE);
 	if (ctl(C_ADD_FOLDER)) EnableWindow(ctl(C_ADD_FOLDER), !locked() && !readOnly);
@@ -1062,8 +1062,8 @@ void Window::command(int id, int code) {
 			for (const auto& device:hardware.audioDevices) { if (device.id==p.audio.output) p.outputName=device.name; if (device.id==p.audio.input) p.inputName=device.name; }
 			auto cast=std::find_if(p.displays.begin(),p.displays.end(),[](const auto& d) { return d.wireless && d.enabled; }); if (cast!=p.displays.end()) { p.receiver=cast->name; p.wirelessDisplay=cast->id; } startEditor(p);
 		}
-		else if (id==C_RULES && !locked()) { page=Page::rules; scroll=0; build(); }
-		else if (id==C_RULES_DONE) { page=Page::presets; scroll=0; build(); }
+		else if (id==C_RULES && !locked()) { page=Page::rules; scroll=0; build(); SetFocus(ctl(C_RULE_LIST)); }
+		else if (id==C_RULES_DONE) { page=Page::presets; scroll=0; build(); SetFocus(ctl(C_MORE)); }
 		else if (id==C_AUTOMATIC && !locked() && !readOnly && !settings.rules.empty()) { auto next=settings; next.automatic=code==MenuCommand ? !settings.automatic : checked(C_AUTOMATIC); persist(next); gate.reset(); build(); settle(); }
 		else if (id==C_LOGIN) { if (!fixture) setLoginEnabled(checked(C_LOGIN)); }
 		else if (id==C_FOLDER) { fs::create_directories(folder); ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOW); }
@@ -1417,6 +1417,7 @@ int runApp(HINSTANCE instance, const std::vector<std::wstring>& args) {
 	if (has(L"--unavailable") && preview && !app.hardware.displays.empty()) { app.hardware.displays.pop_back(); }
 	if (has(L"--pending") && preview) { app.pending="fixture:preview"; app.pendingUntil=utcMillis()+10000; }
 	if (has(L"--rules")) app.page=Page::rules;
+	if (has(L"--paused") && preview) app.settings.automatic=false;
 	if (has(L"--editor") && !app.settings.presets.empty()) {
 		app.page = Page::editor; app.draft = app.settings.presets.front(); app.displayIndex = 1;
 		if (has(L"--sound")) app.tab = 1;

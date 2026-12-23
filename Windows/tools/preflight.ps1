@@ -51,7 +51,7 @@ Invoke-NativeCheck -Program $app -Arguments @('--ui-self-test', $uiReport) -Time
 
 $screens = @(
 	@('presets'), @('editor', '--editor'), @('sound', '--editor', '--sound'),
-	@('wireless', '--editor', '--wireless'), @('rules', '--rules'),
+	@('wireless', '--editor', '--wireless'), @('rules', '--rules'), @('rules-off', '--rules', '--paused'), @('rules-empty', '--rules', '--empty'),
 	@('rule-editor', '--rule-editor'), @('empty', '--empty'),
 	@('pending', '--pending'), @('unavailable', '--unavailable'),
 	@('long', '--long'), @('many', '--many'), @('folders', '--folders'), @('filter', '--folders', '--filter'),

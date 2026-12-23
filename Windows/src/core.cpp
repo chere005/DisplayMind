@@ -369,7 +369,7 @@ Settings decodeSettings(const Json& j) {
 	require(s.schema >= 1 && s.schema <= kSettingsSchema, "These Windows settings are from a newer DisplayMind. The file has been preserved.");
 	s.schema = kSettingsSchema;
 	require(j.str("platform") == "windows", "These are not Windows settings. Mac identifiers and display modes cannot be applied on Windows.");
-	s.automatic = j.flag("automationEnabled"); s.checkUpdates = j.flag("checkForUpdates", true);
+	s.automatic = j.flag("automationEnabled", true); s.checkUpdates = j.flag("checkForUpdates", true);
 	for (const auto& v : j.at("presets").array()) {
 		Preset p; p.id = v.at("id").string(); p.name = v.at("name").string(); p.confirmed = v.flag("confirmed"); p.receiver = v.str("receiver"); p.wirelessDisplay = v.str("wirelessDisplay"); p.audio = {v.str("audioOutput"), v.str("audioInput")};
 		p.outputName=v.str("audioOutputName"); p.inputName=v.str("audioInputName"); p.folder=v.str("folder");

@@ -71,19 +71,23 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		expect(app.ruleDevices.size()==1 && app.ruleDevices[0].id==offline.id,"Offline devices are missing from the editor"); app.command(C_CANCEL,0);
 	});
 	test("native automatic toggle persists paused state",[&] {
-		auto old=app.settings.automatic; SendMessageW(app.ctl(C_AUTOMATIC),BM_CLICK,0,0); expect(app.settings.automatic!=old,"Automatic switching toggle did not persist");
+		app.command(C_RULES,MenuCommand); auto old=app.settings.automatic; SendMessageW(app.ctl(C_AUTOMATIC),BM_CLICK,0,0); expect(app.settings.automatic!=old,"Automatic switching toggle did not persist");
 	});
-	test("native tray automation toggles even while the sidebar exists", [&] {
+	test("native tray automation toggles even while the rules page is open", [&] {
 		auto old = app.settings.automatic;
 		app.command(C_AUTOMATIC, MenuCommand);
-		expect(app.settings.automatic != old && app.checked(C_AUTOMATIC) == app.settings.automatic, "Tray and sidebar automation controls did not stay in sync");
+		expect(app.settings.automatic != old && app.checked(C_AUTOMATIC) == app.settings.automatic, "Tray and rules page did not stay in sync");
 	});
 	test("connection rules and automatic switching sit behind the ••• menu",[&] {
 		auto kept=app.settings; auto state=[&](int id) { auto menu=app.presetMenu(); auto flags=GetMenuState(menu,id,MF_BYCOMMAND); DestroyMenu(menu); return flags; };
 		auto inTray=[&] { auto rows=app.trayEntries(); return std::any_of(rows.begin(),rows.end(),[](const auto& e) { return e.id==C_AUTOMATIC; }); };
 		app.command(C_RULES,MenuCommand); expect(app.page==Page::rules && app.ctl(C_AUTOMATIC),"The menu did not open the rules with their switch");
+		expect(GetFocus()==app.ctl(C_RULE_LIST),"The rules page opened without the keyboard");
+		RECT done{}; GetWindowRect(app.ctl(C_RULES_DONE),&done); MapWindowPoints(nullptr,app.hwnd,reinterpret_cast<POINT*>(&done),2); expect(done.bottom<=app.px(84),"Done is not in the header, so a short window hides it");
 		app.command(C_RULES_DONE,0); expect(app.page==Page::presets && !app.ctl(C_RULES) && !app.ctl(C_AUTOMATIC),"The sidebar still shows the rule controls");
+		expect(GetFocus()==app.ctl(C_MORE),"Done lost the keyboard");
 		if (!app.settings.automatic) app.command(C_AUTOMATIC,MenuCommand);
+		app.busy=true; bool grey=(state(C_RULES)&MF_GRAYED) && (state(C_AUTOMATIC)&MF_GRAYED); app.busy=false; expect(grey,"The menu offers the rules while a layout is being applied");
 		expect(state(C_RULES)!=UINT(-1) && (state(C_AUTOMATIC)&MF_CHECKED) && inTray(),"The menu does not show automatic switching as on");
 		auto none=app.settings; none.rules.clear(); app.persist(none); app.build();
 		expect(!app.settings.automatic && (state(C_AUTOMATIC)&MF_GRAYED) && !(state(C_AUTOMATIC)&MF_CHECKED) && !inTray(),"Without a rule automatic switching is still offered");

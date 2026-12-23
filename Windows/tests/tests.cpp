@@ -357,7 +357,8 @@ static void ruleTests(Tests& t) {
 	t.test("rules ignore unconfirmed preset",[]{ auto s=demoSettings(); s.presets[0].confirmed=false; expect(!matchRule(s,demoHardware())); });
 	t.test("automatic switching is off until a rule exists and it is switched on",[]{
 		expect(!Settings{}.automatic); auto s=demoSettings(); expect(decodeSettings(encode(s)).automatic); s.automatic=false; expect(!decodeSettings(encode(s)).automatic);
-		s.automatic=true; s.rules.clear(); expect(!decodeSettings(encode(s)).automatic); // the old default, never used
+		s.automatic=true; auto j=encode(s); std::get<Json::Object>(j.value).erase("automationEnabled"); expect(decodeSettings(j).automatic); // rules from before the key keep running
+		s.rules.clear(); expect(!decodeSettings(encode(s)).automatic); // the old default, never used
 	});
 	t.test("rules pause automation",[]{ auto s=demoSettings(); s.automatic=false; expect(!matchRule(s,demoHardware())); });
 	t.test("rules skip disabled rule",[]{ auto s=demoSettings(); s.rules[0].enabled=false; expect(!matchRule(s,demoHardware())); });
