@@ -419,9 +419,9 @@ void Window::build() {
 			button(L"Cancel", C_INLINE_CANCEL, 130, listTop+34, 98, 29);
 			listTop += 72;
 		}
-		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-73),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
+		add(L"LISTBOX",L"Saved presets",C_PRESETS,12,listTop,216,std::max(106,footer-listTop-8),LBS_NOTIFY | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP | WS_VSCROLL);
 		populateSidebar();
-		button(L"＋  Capture current layout",C_CAPTURE,16,footer-58,208);
+		button(L"＋  Capture current layout",C_CAPTURE,16,footer+9,208,36); // level with the status bar, at the very bottom of the sidebar
 	}
 	if (page == Page::presets) {
 		auto p = selectedPreset();
@@ -1278,7 +1278,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 				drawText(g,wide(p->name),RectF(r.X+60*self->dpi,r.Y+7*self->dpi,r.Width-65*self->dpi,24*self->dpi),14*self->dpi,c.text,true);
 				drawText(g,std::to_wstring(p->displays.size())+(p->displays.size()==1 ? L" display" : L" displays")+(active ? L" · Active" : L""),RectF(r.X+60*self->dpi,r.Y+30*self->dpi,r.Width-65*self->dpi,20*self->dpi),12*self->dpi,active ? c.accent : c.secondary);
 			} else {
-				bool pressed=(item->itemState & ODS_SELECTED)!=0 || (item->CtlID>=C_TAB_DISPLAY && item->CtlID<=C_TAB_WIRELESS && self->tab==int(item->CtlID)-C_TAB_DISPLAY), disabled=(item->itemState & ODS_DISABLED)!=0; rounded(g,r,pressed ? c.selection : c.button,c.border,7*self->dpi); drawText(g,textOf(item->hwndItem),r,14*self->dpi,disabled ? c.secondary : c.text,false,true);
+				bool pressed=(item->itemState & ODS_SELECTED)!=0 || (item->CtlID>=C_TAB_DISPLAY && item->CtlID<=C_TAB_WIRELESS && self->tab==int(item->CtlID)-C_TAB_DISPLAY), disabled=(item->itemState & ODS_DISABLED)!=0; bool primary=item->CtlID==C_CAPTURE && !disabled; COLORREF face=primary ? (pressed ? RGB(24,104,128) : c.fill) : pressed ? c.selection : c.button; rounded(g,r,face,primary ? face : c.border,7*self->dpi); drawText(g,textOf(item->hwndItem),r,14*self->dpi,disabled ? c.secondary : primary ? RGB(255,255,255) : c.text,primary,true);
 				if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC,&item->rcItem);
 			} return TRUE;
 		}
