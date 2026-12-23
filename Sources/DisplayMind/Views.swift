@@ -32,19 +32,6 @@ struct IconButton: View {
     }
 }
 
-/// A label on the left and a switch on the right edge, so stacked switches line up.
-struct SwitchRow: View {
-    let title: String
-    let isOn: Binding<Bool>
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(title).lineLimit(1)
-            Spacer(minLength: 8)
-            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }
-    }
-}
-
 struct Badge: View {
     let text: String
     let color: Color
@@ -249,14 +236,6 @@ struct MainView: View {
                 Label("Capture current layout", systemImage: "plus.viewfinder").buttonLabelFont().frame(maxWidth: .infinity)
             }.controlSize(.large).disabled(locked).padding(.horizontal, 14).padding(.vertical, 12)
                 .help("Save the layout your displays have right now as a new preset")
-            Divider().padding(.horizontal, 16)
-            VStack(alignment: .leading, spacing: 10) {
-                SwitchRow(title: "Open at login", isOn: Binding(get: { store.loginEnabled }, set: store.setLogin))
-                Button {
-                    try? FileManager.default.createDirectory(at: store.settingsFile.directory, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(store.settingsFile.directory)
-                } label: { Label("Open data folder", systemImage: "folder").foregroundStyle(Branding.text).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.top, 2)
-            }.font(.custom("SourceSans3-Regular", size: 12, relativeTo: .callout)).padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 18)
         }.background(Color.primary.opacity(0.03))
     }
 
@@ -494,12 +473,19 @@ struct MainView: View {
     /// The header's ⋯: the preset's own actions, then what belongs to the whole app.
     private func moreMenu(_ preset: Preset?) -> some View {
         Menu {
-            if let preset { presetMenu(preset); Divider() }
-            Button("Connection rules…") { if commitRename() { store.showRules = true } }
-            Toggle("Automatic switching", isOn: automatic).disabled(store.settings.rules.isEmpty)
+            if let preset { presetMenu(preset).disabled(locked); Divider() }
+            Button("Connection rules…") { if commitRename() { store.showRules = true } }.disabled(locked)
+            Toggle("Automatic switching", isOn: automatic).disabled(locked || store.settings.rules.isEmpty)
+            Divider()
+            // Never locked: an unreadable settings file is looked at from here.
+            Toggle("Open at login", isOn: Binding(get: { store.loginEnabled }, set: store.setLogin))
+            Button("Open data folder") {
+                try? FileManager.default.createDirectory(at: store.settingsFile.directory, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(store.settingsFile.directory)
+            }
         } label: { Text("⋯").frame(width: 16) }
             .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
-            .help("More actions").accessibilityLabel("More actions").disabled(locked)
+            .help("More actions").accessibilityLabel("More actions")
     }
     private var automatic: Binding<Bool> { Binding(get: { store.settings.automationEnabled }, set: store.toggleAutomation) }
 
