@@ -11,8 +11,12 @@ for ARCH in arm64 x86_64; do
   APP=$(mac_app "$ARCH")
   check_mac_app "$APP" "$ARCH"
   if [ "$ARCH" != "$(uname -m)" ]; then
-    # Only run a second process when this Mac already has Rosetta installed.
-    if [ "$ARCH" != x86_64 ] || [ ! -x /Library/Apple/usr/libexec/oah/runtime ]; then continue; fi
+    # Launching the Intel app under Rosetta makes macOS 27 warn that DisplayMind "will not open in macOS 28",
+    # so its build is checked above but only launched on request, on a Mac that has Rosetta.
+    if [ "$ARCH" != x86_64 ] || [ "${DISPLAYMIND_ROSETTA_DIAGNOSTICS:-0}" != 1 ] || [ ! -x /Library/Apple/usr/libexec/oah/runtime ]; then
+      printf 'Checked the %s build without launching it\n' "$ARCH"
+      continue
+    fi
   fi
   COPY="$WORK/$ARCH/DisplayMind.app"
   mkdir "$WORK/$ARCH"
