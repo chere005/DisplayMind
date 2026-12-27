@@ -101,6 +101,7 @@ public:
 			notesLabel = RectF(kText, y + 6, textWidth, 18); y += 28;
 			notesCard = RectF(kText, y, textWidth, 132); y += 132 + 8;
 			SetWindowPos(notes, nullptr, px(kText + 10), px(notesCard.Y + 8), px(textWidth - 20), px(notesCard.Height - 16), SWP_NOZORDER);
+			fitNotes();
 		}
 		ShowWindow(notes, page.notes ? SW_SHOW : SW_HIDE);
 		if (page.busy) { barRect = RectF(kText, y + 6, textWidth, 6); y += 22; }
@@ -121,6 +122,14 @@ public:
 		height = clientHeight;
 		ReleaseDC(hwnd, dc);
 	}
+	/** A text field greys its scroll bar when the text fits instead of hiding it, so the notes show theirs only when they need it. */
+	void fitNotes() {
+		ShowScrollBar(notes, SB_VERT, FALSE); // measured at the full width; a bar only wraps the text into more lines
+		HDC dc = GetDC(notes); auto old = SelectObject(dc, font); TEXTMETRICW metrics{}; GetTextMetricsW(dc, &metrics); SelectObject(dc, old); ReleaseDC(notes, dc);
+		RECT room{}; SendMessageW(notes, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&room));
+		if (int(SendMessageW(notes, EM_GETLINECOUNT, 0, 0)) * metrics.tmHeight > room.bottom - room.top) ShowScrollBar(notes, SB_VERT, TRUE);
+	}
+	bool notesScroll() const { return (GetWindowLongPtrW(notes, GWL_STYLE) & WS_VSCROLL) != 0; }
 	void show() {
 		if (!visible()) {
 			RECT r{}; GetWindowRect(hwnd, &r); RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -234,6 +243,15 @@ void UpdateController::changed() {
 }
 void UpdateController::setDark(bool value) { dark = value; if (dialog) { dialog->dark = value; dialog->theme(); InvalidateRect(dialog->hwnd, nullptr, TRUE); } }
 bool UpdateController::translate(MSG* message) { return dialog && dialog->visible() && IsDialogMessageW(dialog->hwnd, message); }
+
+std::vector<bool> updateNotesScroll(HINSTANCE instance, const std::vector<std::string>& notes) {
+	UpdateDialog dialog(instance, false, true, DM_VERSION_STRING); std::vector<bool> shown;
+	for (const auto& text : notes) {
+		UpdateState s; s.phase = UpdatePhase::available; s.update = ReleaseUpdate::preview(); s.update->notes = text;
+		dialog.set(s); shown.push_back(dialog.notesScroll());
+	}
+	return shown;
+}
 
 void renderUpdatePreview(HINSTANCE instance, const std::string& name, bool dark, const fs::path& png) {
 	UpdateState s;

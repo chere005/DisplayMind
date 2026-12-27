@@ -34,6 +34,8 @@ private:
 	void ensureDialog();
 	void spawnCheck(bool manual);
 };
+/** For the self-test: whether the update window shows a scroll bar beside each of these release notes, set one after another. */
+std::vector<bool> updateNotesScroll(HINSTANCE instance, const std::vector<std::string>& notes);
 // --render-preview <png> --update-dialog <state> [--light|--dark]; states: checking current available installing verifying relaunching failed limited unreachable
 void renderUpdatePreview(HINSTANCE instance, const std::string& state, bool dark, const fs::path& png);
 }

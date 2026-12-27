@@ -279,5 +279,11 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		expect(!shortRules, "The rules list did not shrink to a short window");
 		expect(!grown && left == 0, "A taller window stayed scrolled");
 	});
+	test("the update window scrolls only release notes that do not fit", [&] {
+		std::string line = "A change that fits on one line", five = line, thirty = line;
+		for (int i = 1; i < 30; ++i) { if (i < 5) five += "\n" + line; thirty += "\n" + line; }
+		std::string wrapped; for (int i = 0; i < 120; ++i) wrapped += "one long paragraph ";
+		expect(updateNotesScroll(app.instance, {line, five, thirty, wrapped, five}) == std::vector<bool>{false, false, true, true, false}, "The notes show the wrong scroll bar");
+	});
 	atomicWrite(report,Json(Json::Object{{"passed",int(results.size())-failed},{"failed",failed},{"results",results},{"fixtureBackendsOnly",true},{"liveDisplayWrites",0}}).dump()+"\n"); return failed ? 1 : 0;
 }
