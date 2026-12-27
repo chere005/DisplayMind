@@ -24,6 +24,8 @@ On the [Releases](https://github.com/chere005/DisplayMind/releases) page, choose
 - Presets can also connect an AirPlay display and choose sound devices.
 - A separate watchdog undoes a change that never finishes.
 
+![Rule editor: apply a preset when the desk dock is connected](docs/rule-editor.png)
+
 ## Tech stack
 
 - **macOS:** Swift 5.9 and SwiftUI as a Swift package, with no downloaded dependencies. Display control is a bundled build of [displayplacer](https://github.com/jakehilborn/displayplacer/tree/v1.4.0).
