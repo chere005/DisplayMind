@@ -89,7 +89,7 @@ struct DisplayMindApp: App {
     var body: some Scene {
         Window("DisplayMind", id: DisplayMindWindow.id) {
             WindowContent(store: store)
-        }.defaultSize(width: 1080, height: 760).windowResizability(.contentMinSize)
+        }.defaultSize(width: 1080, height: 800).windowResizability(.contentMinSize)
 		.commands { DisplayMindCommands(store: store, updates: delegate.updates) }
         MenuBarExtra { MenuContent(store: store, updates: delegate.updates).font(.custom("SourceSans3-Regular", size: 13)) } label: { Image(nsImage: Branding.menuIcon).accessibilityLabel("DisplayMind") }
     }

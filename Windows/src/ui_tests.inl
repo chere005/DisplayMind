@@ -254,5 +254,30 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 		DestroyMenu(menu);
 		expect(first && only && none && second, "Typing a letter chose the wrong menu row");
 	});
+	test("the window scroll bar shows only when the page does not fit", [&] {
+		RECT kept{}; GetWindowRect(app.hwnd, &kept);
+		auto resize = [&](int height) { SetWindowPos(app.hwnd, nullptr, 0, 0, app.px(1180), app.px(height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); };
+		auto bar = [&] { return (GetWindowLongPtrW(app.hwnd, GWL_STYLE) & WS_VSCROLL) != 0; };
+		app.settings = demoSettings(); app.selected = app.settings.presets[0].id; resize(850);
+		auto& preset = app.settings.presets[0];
+		while (preset.displays.size() < 3) preset.displays.push_back(preset.displays.back());
+		preset.displays.resize(3); preset.audio.output = "fixture:out"; preset.audio.input = "fixture:in"; preset.receiver.clear();
+		std::string shown;
+		for (auto [page, name] : {std::pair{Page::presets, "presets"}, {Page::rules, "rules"}, {Page::editor, "editor"}, {Page::ruleEditor, "rule editor"}}) {
+			app.page = page; app.draft = demoSettings().presets[0]; app.draftRule = app.settings.rules.empty() ? Rule{} : app.settings.rules[0]; app.scroll = 0; app.build();
+			if (bar()) shown += std::string(shown.empty() ? "" : ", ") + name + " " + std::to_string(app.totalHeight) + "/" + std::to_string(app.height);
+		}
+		app.page = Page::presets; app.scroll = 0; app.build();
+		resize(660); bool shortBar = bar();
+		app.page = Page::rules; app.build(); bool shortRules = bar(); app.page = Page::presets; app.build();
+		SendMessageW(app.hwnd, WM_VSCROLL, SB_PAGEDOWN, 0); int down = app.scroll, furthest = app.totalHeight - app.height;
+		resize(850); bool grown = bar(); int left = app.scroll;
+		SetWindowPos(app.hwnd, nullptr, 0, 0, kept.right-kept.left, kept.bottom-kept.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		app.settings = demoSettings(); app.page = Page::presets; app.selected = app.settings.presets[0].id; app.build();
+		expect(shown.empty(), "Scroll bar on a page that fits: " + shown);
+		expect(shortBar && furthest > 0 && down == furthest, "A short window cannot scroll to the end");
+		expect(!shortRules, "The rules list did not shrink to a short window");
+		expect(!grown && left == 0, "A taller window stayed scrolled");
+	});
 	atomicWrite(report,Json(Json::Object{{"passed",int(results.size())-failed},{"failed",failed},{"results",results},{"fixtureBackendsOnly",true},{"liveDisplayWrites",0}}).dump()+"\n"); return failed ? 1 : 0;
 }

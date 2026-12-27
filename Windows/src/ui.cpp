@@ -386,7 +386,13 @@ void Window::build() {
 	BOOL theme = dark; DwmSetWindowAttribute(hwnd,20,&theme,sizeof(theme));
 	int side = page == Page::presets || page == Page::rules ? 240 : 0;
 	int left = side + 28, right = width - 28, content = right - left;
-	int footer = std::max(height, 760) - 54; totalHeight = std::max(height, 760);
+	// The height each page needs; the window scrolls only below it. Lists stretch, so those pages need little.
+	int needed = side ? 560 : 760;
+	if (auto p = page == Page::presets ? selectedPreset() : nullptr) {
+		int audioRows = (!p->audio.output.empty() ? 1 : 0) + (!p->audio.input.empty() ? 1 : 0) + (!p->receiver.empty() ? 1 : 0);
+		needed = std::max(needed, 434 + int(p->displays.size()) * 64 + audioRows * 48 + 12 + 54); // where paint() ends the last row, a gap and the status bar
+	}
+	totalHeight = std::max(height, needed); int footer = totalHeight - 54;
 	if (side) {
 		button(L"Includes displays", C_FILTER, 12, 81, 125, 31);
 		button(L"New folder", C_ADD_FOLDER, 143, 81, 85, 31);
@@ -430,10 +436,6 @@ void Window::build() {
 		if (!offeredVersion.empty()) button(L"Update to " + wide(offeredVersion),C_UPDATE_BUTTON,right-36-8-168,footer+10,168,32);
 		if (p) {
 			canvas = add(L"DisplayMind.Canvas",L"Display arrangement",300,left,108,content,240);
-			int y = 382;
-			for (const auto& d : p->displays) { (void)d; y += 64; }
-			y += 42; int audioRows = (!p->audio.output.empty() ? 1 : 0) + (!p->audio.input.empty() ? 1 : 0) + (!p->receiver.empty() ? 1 : 0); y += audioRows * 48;
-			totalHeight = std::max(totalHeight,y+100);
 		}
 		if (!pending.empty() && pendingUntil) { button(L"Keep",C_KEEP,right-208,70,92,30); button(L"Revert",C_REVERT,right-106,70,106,30); }
 		EnableWindow(ctl(C_APPLY), p && canApply() && unavailable(*p, hardware).empty());
@@ -522,7 +524,9 @@ void Window::build() {
 	if (ctl(C_ADD_FOLDER)) EnableWindow(ctl(C_ADD_FOLDER), !locked() && !readOnly);
 	if (recoveryFailed && side) button(L"Retry recovery", C_RETRY_RECOVERY, right-262, footer+10, 130, 32);
 	if (!error.empty() && side) button(L"Details",C_ERROR_DETAILS,right-124,footer+10,80,32);
-	SCROLLINFO si{sizeof(si),SIF_RANGE | SIF_PAGE | SIF_POS,0,totalHeight,static_cast<UINT>(height),scroll,0}; SetScrollInfo(hwnd,SB_VERT,&si,TRUE);
+	if (int furthest = std::max(0,totalHeight-height); scroll > furthest) { scroll = furthest; build(); if (auto c = ctl(focusId)) SetFocus(c); return; } // a taller window or a shorter page
+	// The range includes its last unit: a page as tall as the window ends at totalHeight-1, or the bar never hides.
+	SCROLLINFO si{sizeof(si),SIF_RANGE | SIF_PAGE | SIF_POS,0,totalHeight-1,static_cast<UINT>(height),scroll,0}; SetScrollInfo(hwnd,SB_VERT,&si,TRUE);
 	if (auto c = ctl(focusId)) SetFocus(c);
 	rebuilding = false; InvalidateRect(hwnd,nullptr,TRUE);
 }
@@ -568,7 +572,7 @@ void Window::paint(HDC dc) {
 			drawText(g,page == Page::editor ? L"Edit preset" : L"Edit rule",RectF(28,26,160,36),24,c.text,true);
 		}
 		if (side) {
-			float y = float(std::max(height,760)-54); g.DrawLine(&border,240.0f,y,float(width),y); std::string shown = !error.empty() ? error : status;
+			float y = float(totalHeight-54); g.DrawLine(&border,240.0f,y,float(width),y); std::string shown = !error.empty() ? error : status;
 			if (fixture) shown = "Preview · fixture backend only · " + shown;
 			drawText(g,wide(shown),RectF(float(left),y+15,float(content-60-(page==Page::presets && !offeredVersion.empty() ? 180 : 0)),31),12,error.empty() ? c.secondary : (dark ? RGB(255,174,143) : RGB(166,55,15)));
 		}
@@ -1220,7 +1224,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 		}
 		case WM_SIZE: self->width=int(LOWORD(b)/self->dpi); self->height=int(HIWORD(b)/self->dpi); if (a!=SIZE_MINIMIZED) self->build(); return 0;
 		case WM_DPICHANGED: { self->dpi=HIWORD(a)/96.0f; self->setIcons(HIWORD(a)); auto r=reinterpret_cast<RECT*>(b); SetWindowPos(w,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER | SWP_NOACTIVATE); return 0; }
-		case WM_GETMINMAXINFO: { auto p=reinterpret_cast<MINMAXINFO*>(b); p->ptMinTrackSize={self->px(1000),self->px(650)}; return 0; }
+		case WM_GETMINMAXINFO: { auto p=reinterpret_cast<MINMAXINFO*>(b); p->ptMinTrackSize={self->px(1000),self->px(650)}; if (self->testMode) p->ptMaxTrackSize={self->px(4000),self->px(3000)}; return 0; }
 		case WM_ERASEBKGND: return 1;
 		case WM_PAINT: { PAINTSTRUCT ps{}; HDC dc=BeginPaint(w,&ps); self->paint(dc); EndPaint(w,&ps); return 0; }
 		case WM_COMMAND: self->command(LOWORD(a),HIWORD(a)); return 0;

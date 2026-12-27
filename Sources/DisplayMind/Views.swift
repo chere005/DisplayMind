@@ -100,7 +100,8 @@ struct MainView: View {
                         else if let preset = store.selectedPreset { presetContent(preset) }
                         else if store.settings.presets.isEmpty { welcome }
                         else { selectionEmpty }
-                    }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding([.horizontal, .top], 28).padding(.bottom, 12)   // empty space below the last card must not bring in a scroll bar
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Divider()
                 statusBar
