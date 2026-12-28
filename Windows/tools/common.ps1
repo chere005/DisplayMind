@@ -8,7 +8,8 @@ function Get-DisplayMindVersion([string]$Root) {
 function Get-MSBuildPath {
 	$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 	if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio 2022 C++ Build Tools with Windows 10/11 SDK are required.' }
-	$msbuild = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+	# Not `| Select-Object -First 1`: that can stop vswhere early and leave $LASTEXITCODE at -1, which a later check reads as a failure.
+	$msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe')[0]
 	if (-not $msbuild) { throw 'Install the Desktop development with C++ workload.' }
 	return $msbuild
 }
