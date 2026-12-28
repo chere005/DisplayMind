@@ -37,6 +37,19 @@ final class FakeDeviceInventory: @unchecked Sendable {
     func read() -> [Device] { lock.lock(); defer { lock.unlock() }; return current }
 }
 
+/// Begins or ends quiet time (tools/quiet-time.sh) for a check that judges time. Returns why it cannot be judged now, or nil.
+@discardableResult func quietTime(_ verb: String, _ name: String...) throws -> String? {
+    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("tools/quiet-time.sh")
+    let process = Process(), out = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = [script.path, verb, String(ProcessInfo.processInfo.processIdentifier)] + name
+    process.standardOutput = out
+    try process.run()
+    let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    process.waitUntilExit()
+    return process.terminationStatus == 77 ? said : nil
+}
+
 /// Drives `Store` against a fake displayplacer in a temp directory and an in-process stand-in for the watchdog process.
 final class StoreTests: XCTestCase {
     final class Posts { var items: [String] = [] }
@@ -496,10 +509,11 @@ final class StoreTests: XCTestCase {
         let store = makeEventStore(backend, fake, monitor, settle: 0.6)
         await eventually { !store.isTicking }   // launch evaluation: no rule matches
         XCTAssertFalse(store.isTicking); XCTAssertEqual(applyCalls(), 0)
+        let fired = Date()
         fake.set(bothDisplays); monitor.fire()
         XCTAssertTrue(store.isTicking)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(applyCalls(), 0)   // not before the settle interval
+        await eventually { self.applyCalls() > 0 }
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(fired), 0.6)   // not before the settle interval
         await eventually { self.applyCalls() == 1 && !store.isTicking }
         XCTAssertEqual(applyCalls(), 1); XCTAssertEqual(store.status, "Automatically applied Wide"); XCTAssertFalse(store.isTicking)
         XCTAssertEqual(posts.items, ["Automatically applied Wide"])
@@ -510,6 +524,8 @@ final class StoreTests: XCTestCase {
         let fake = FakeDevices([bothDisplays[0]]), monitor = FakeMonitor()
         let store = makeEventStore(backend, fake, monitor)
         await eventually { !store.isTicking }
+        let busy = try quietTime("begin", "DisplayMind burst of events")
+        defer { _ = try? quietTime("end") }
         let before = fake.reads
         fake.set(bothDisplays)
         // Events arrive over several turns, each inside the coalesce interval, so every one restarts the debounce.
@@ -519,6 +535,7 @@ final class StoreTests: XCTestCase {
         }
         await eventually { self.applyCalls() == 1 && !store.isTicking }
         XCTAssertEqual(applyCalls(), 1); XCTAssertEqual(posts.items.count, 1)
+        if let busy { throw XCTSkip(busy) }   // on a busy machine the events above come further apart than the coalesce interval
         XCTAssertLessThanOrEqual(fake.reads - before, 4)   // 1 coalesced read + settle read + the post-apply consume (+1 slack), not one per event
     }
     @MainActor func testNoTimerRunsWhenIdleAndMonitorIsReleasedWithTheStore() async throws {
