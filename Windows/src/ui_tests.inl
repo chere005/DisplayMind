@@ -33,6 +33,22 @@ static int uiSelfTest(Window& app,const fs::path& report) {
 			checkIcon(ICON_SMALL, SM_CXSMICON);
 		}
 	});
+	test("closing hides to the tray after Windows announces the taskbar again",[&] {
+		auto notify = app.notifyIcon; bool present = false, shell = true;
+		app.notifyIcon = [&](DWORD message, NOTIFYICONDATAW*) -> BOOL {
+			if (!shell) return FALSE;
+			if (message == NIM_ADD) { if (present) return FALSE; present = true; return TRUE; }
+			return present;
+		};
+		app.addTray(); bool first = app.trayReady;
+		app.addTray(); bool again = app.trayReady; int close = app.closeCommand();
+		shell = present = false; app.addTray(); int noTray = app.closeCommand();
+		shell = true; int recovered = app.closeCommand();
+		app.notifyIcon = notify; app.trayReady = false;
+		expect(first && again && close == SW_HIDE, "An existing tray icon was treated as missing");
+		expect(noTray == SW_MINIMIZE, "The window would be unreachable without a tray icon");
+		expect(recovered == SW_HIDE, "Closing did not retry the tray icon");
+	});
 	test("native sidebar exposes all saved presets",[&] {
 		expect(SendMessageW(app.ctl(C_PRESETS),LB_GETCOUNT,0,0)==3,"Missing sidebar presets");
 	});

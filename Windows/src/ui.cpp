@@ -244,6 +244,7 @@ public:
 	HBRUSH bgBrush = nullptr, cardBrush = nullptr, sideBrush = nullptr;
 	HDEVNOTIFY deviceNotify = nullptr;
 	NOTIFYICONDATAW tray{};
+	std::function<BOOL(DWORD, NOTIFYICONDATAW*)> notifyIcon = Shell_NotifyIconW;
 	UINT taskbarCreated = 0;
 	HICON icon = nullptr, smallIcon = nullptr;
 	std::unique_ptr<UpdateController> updates;
@@ -273,7 +274,11 @@ public:
 	void notify(const std::wstring& title, const std::wstring& message) {
 		if (!trayReady) return; tray.uFlags = NIF_INFO; wcsncpy_s(tray.szInfoTitle,title.c_str(),_TRUNCATE); wcsncpy_s(tray.szInfo,message.c_str(),_TRUNCATE); tray.dwInfoFlags = NIIF_INFO; Shell_NotifyIconW(NIM_MODIFY,&tray); tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
 	}
-	void addTray() { trayReady = Shell_NotifyIconW(NIM_ADD, &tray) != FALSE; }
+	// Windows also sends TaskbarCreated when the main display's scale changes. The icon is still there then, so
+	// adding it again fails; it is only missing when it cannot be updated either.
+	void addTray() { trayReady = notifyIcon(NIM_ADD, &tray) || notifyIcon(NIM_MODIFY, &tray); }
+	// The close button hides the window to the tray. Without a tray icon it minimizes, so the window stays reachable.
+	int closeCommand() { if (!trayReady) addTray(); return trayReady ? SW_HIDE : SW_MINIMIZE; }
 	void setIcons(UINT windowDpi) {
 		// Windows uses the large icon on the taskbar and the small one in the notification area.
 		auto load = [&](int metric) {
@@ -1341,7 +1346,7 @@ LRESULT CALLBACK Window::procedure(HWND w, UINT m, WPARAM a, LPARAM b) {
 			return 0;
 		}
 		case WM_TRAY: if (b==WM_LBUTTONUP || b==WM_LBUTTONDBLCLK) self->show(); else if (b==WM_RBUTTONUP) self->menu(true); return 0;
-		case WM_CLOSE: if (self->fixture) DestroyWindow(w); else ShowWindow(w,self->trayReady ? SW_HIDE : SW_MINIMIZE); return 0;
+		case WM_CLOSE: if (self->fixture) DestroyWindow(w); else ShowWindow(w,self->closeCommand()); return 0;
 		case WM_DESTROY: self->quitting=true; if (!self->fixture) Shell_NotifyIconW(NIM_DELETE,&self->tray); PostQuitMessage(0); return 0;
 		}
 	} catch (const std::exception& e) { self->fail(e.what()); }
