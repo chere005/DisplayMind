@@ -53,6 +53,13 @@
 # would wait for itself, so the holder being this shell or one of its
 # ancestors is an immediate, loud error instead of a 30-minute hang.
 #
+# QUIET TIME COMES FIRST. A test that measures time may ask the whole machine
+# for a short pause (AgentSuite tools/quiet-time.sh). heavy_lock does not start
+# while another process's test has one, and a long block can call heavy_yield
+# between its steps to do the same without letting the lock go. Both waits are
+# bounded, a marker that ran out or whose holder is gone is ignored, and a test
+# this script started, or that started this script, is never waited for.
+#
 # Call both from the script's own shell, not from a ( subshell ) or a
 # background job: the lock is held in the name of $$, which a subshell shares
 # with its parent.
@@ -80,6 +87,8 @@ elif [ -r "/proc/$$/stat" ]; then
 else
   _hl_ps=kill
 fi
+if [ "$_hl_ps" = ps ]; then _hl_qmark="/tmp/mind-quiet-$(id -u).lock"; else _hl_qmark="/tmp/mind-quiet.lock"; fi
+_hl_qmark="${MIND_QUIET_LOCK:-$_hl_qmark}"
 # Field $2 of /proc/$1/stat, counting the state (field 3) as 1, read after the
 # last ")" since the command name in parentheses may hold spaces. Empty when
 # the pid is gone.
@@ -186,6 +195,38 @@ _hl_read_traps() {
   rm -f "$_hl_tf"
 }
 
+# Has a timing test that is not ours got quiet time now? The marker is one line:
+# pid, its start time, when it runs out, the test's name. Where ps cannot be
+# asked (Git Bash) the time it runs out is all there is to go by.
+_hl_quiet() {
+  _hl_qline=$(cat "$_hl_qmark" 2>/dev/null) || return 1
+  IFS="$_hl_tab" read -r _hl_qpid _hl_qstart _hl_qend _hl_qname <<EOF
+$_hl_qline
+EOF
+  case "$_hl_qpid" in ''|*[!0-9]*) return 1 ;; esac
+  case "$_hl_qend" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$(date +%s)" -lt "$_hl_qend" ] || return 1
+  if [ "${MIND_QUIET_IN:-}" = "$_hl_qpid" ] || [ "$_hl_qpid" = "$$" ]; then return 1; fi
+  if [ "$_hl_ps" = ps ]; then _hl_alive "$_hl_qpid" "$_hl_qstart" || return 1; fi
+  if _hl_ancestor "$_hl_qpid"; then return 1; fi
+  return 0
+}
+
+# heavy_yield — wait here while a timing test has quiet time, at most
+# MIND_QUIET_YIELD seconds (180). Always succeeds.
+heavy_yield() {
+  _hl_qt0=$(date +%s); _hl_qtold=0
+  while _hl_quiet; do
+    [ $(($(date +%s) - _hl_qt0)) -lt "${MIND_QUIET_YIELD:-180}" ] || break
+    if [ "$_hl_qtold" = 0 ]; then
+      echo "==> waiting for a timing test to finish ($_hl_qname)" >&2
+      _hl_qtold=1
+    fi
+    sleep 1
+  done
+  return 0
+}
+
 # What runs on EXIT, INT or TERM while the lock is held ($1 names which).
 #
 # On EXIT the lock goes, then the caller's EXIT handler runs with the $? it
@@ -274,6 +315,7 @@ heavy_lock() {
   _hl_t0=$(date +%s); _hl_next=0; _hl_waited=0
   _hl_blind=0; _hl_lone=""; _hl_bseen=""; _hl_seen=""
   while :; do
+    heavy_yield
     if _hl_err=$(mkdir "$HEAVY_LOCK" 2>&1); then
       # Written beside, then renamed in: a reader sees no owner or a whole one,
       # never half a line.
