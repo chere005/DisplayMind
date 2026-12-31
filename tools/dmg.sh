@@ -8,13 +8,23 @@
 #   tools/dmg.sh --unnotarized   build both images for inspection only
 #   --dry-run prints what notarizing and publishing would run.
 #
-# Notarization needs a notarytool keychain profile, which holds an Apple ID's app-specific password and so
+# Notarization uses the App Store Connect key named by ASC_KEY_ID and ASC_ISSUER_ID when both are set (the file is
+# ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8). Else it needs a notarytool keychain profile, which holds an Apple ID's app-specific password and so
 # can only be created by its owner:  xcrun notarytool store-credentials DisplayMind --apple-id <id> --team-id <team>
 # The profile name is $DISPLAYMIND_NOTARY_PROFILE, else $APPLE_KEYCHAIN_PROFILE, else "DisplayMind".
 set -eu
 cd "$(dirname "$0")/.."
 . tools/mac-builds.sh
 PROFILE="${DISPLAYMIND_NOTARY_PROFILE:-${APPLE_KEYCHAIN_PROFILE:-DisplayMind}}"
+# Runs notarytool with the App Store Connect key when ASC_KEY_ID and ASC_ISSUER_ID are set, else with the keychain
+# profile, which cannot be read while the screen is locked.
+notarytool() {
+  if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    xcrun notarytool "$@" --key "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
+  else
+    xcrun notarytool "$@" --keychain-profile "$PROFILE"
+  fi
+}
 NOTARIZE=1
 PUBLISH=0
 BUILD=1
@@ -25,7 +35,7 @@ for A in "$@"; do
     --publish-only) PUBLISH=1; BUILD=0 ;;
     --unnotarized) NOTARIZE=0 ;;
     --dry-run) DRY=1 ;;
-    --ready) xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; exit $? ;;
+    --ready) notarytool history >/dev/null 2>&1; exit $? ;;
     *) echo 'usage: tools/dmg.sh [--publish | --publish-only | --unnotarized] [--dry-run] | --ready' >&2; exit 2 ;;
   esac
 done
@@ -42,12 +52,12 @@ INTEL="dist/DisplayMind-$VERSION-intel$SUFFIX.dmg"
 
 # Submit one file and wait. A rejection prints Apple's log, which names the file and the reason.
 notarize() {
-  if [ "$DRY" = 1 ]; then printf '+ xcrun notarytool submit %s --keychain-profile %s --wait\n' "$1" "$PROFILE"; return 0; fi
-  OUT=$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait 2>&1) || { echo "$OUT" >&2; die "Apple did not accept $1 for notarization"; }
+  if [ "$DRY" = 1 ]; then printf '+ notarytool submit %s --wait\n' "$1"; return 0; fi
+  OUT=$(notarytool submit "$1" --wait 2>&1) || { echo "$OUT" >&2; die "Apple did not accept $1 for notarization"; }
   echo "$OUT" | grep -q 'status: Accepted' || {
     ID=$(echo "$OUT" | sed -n 's/^ *id: *//p' | head -1)
     echo "$OUT" >&2
-    [ -z "$ID" ] || xcrun notarytool log "$ID" --keychain-profile "$PROFILE" >&2 || true
+    [ -z "$ID" ] || notarytool log "$ID" >&2 || true
     die "notarization of $1 was not accepted"
   }
 }
@@ -67,8 +77,8 @@ if [ "$BUILD" = 1 ]; then
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/DisplayMind-dmg.XXXXXX")
   trap 'rm -rf "$WORK"' EXIT
   if [ "$NOTARIZE" = 1 ]; then
-    [ "$DRY" = 1 ] || xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 ||
-      die "no notarytool keychain profile named \"$PROFILE\". Its owner creates it once with:
+    [ "$DRY" = 1 ] || notarytool history >/dev/null 2>&1 ||
+      die "Apple accepts neither ASC_KEY_ID with ASC_ISSUER_ID nor the keychain profile \"$PROFILE\" (a locked screen hides it). Its owner creates it once with:
   xcrun notarytool store-credentials $PROFILE --apple-id <Apple ID> --team-id <team id>"
     # The app first, so the copy inside the image carries its own ticket and opens offline.
     run ditto -c -k --keepParent "$APP" "$WORK/DisplayMind.zip"
