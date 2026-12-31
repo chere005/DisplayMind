@@ -72,7 +72,7 @@ The native app is `dist/DisplayMind.app`. The other build is in `dist/x86_64/` o
 
 `tools/dmg.sh` signs, notarizes and staples both disk images and the apps inside them. It checks Gatekeeper’s verdict and verifies the processor type of each app and its helper. `--publish` attaches both images and SHA-256 checksums to the release. `--unnotarized` builds local images for inspection. Notarization uses the App Store Connect key named by `ASC_KEY_ID` and `ASC_ISSUER_ID` when both are set (it also works while the screen is locked). Otherwise it needs a notarytool keychain profile named `DisplayMind` (or `DISPLAYMIND_NOTARY_PROFILE` / `APPLE_KEYCHAIN_PROFILE`).
 
-Run `tools/tdtp.sh` for a release with full preflight or `tools/dtp.sh` for a release with build, diagnostics and watchdog checks from a clean `main`. The lane bumps the minor version and build number (or reuses an untagged bump), builds both notarized images, commits, tags `vX.Y.0`, pushes atomically, publishes the images with a GitHub release, records the tag in MindSuite and installs the native build. Without the profile it stops before tagging. `--dry-run` prints the mutating commands.
+Run `tools/tdtp.sh` for a release with full preflight or `tools/dtp.sh` for a release with build, diagnostics and watchdog checks from a clean `main`. The lane bumps the minor version and build number (or reuses an untagged bump), builds both notarized images, commits, tags `vX.Y.0`, pushes atomically, publishes the images with a GitHub release, records the tag in MindSuite and installs the native build. Without either login it stops before tagging. `--dry-run` prints the mutating commands.
 
 ## Storage and privacy
 
